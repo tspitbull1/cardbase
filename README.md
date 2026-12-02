@@ -9,8 +9,20 @@
 ![Tauri](https://img.shields.io/badge/Tauri-v2-FFC131?style=flat-square&logo=tauri&logoColor=black)
 ![Rust](https://img.shields.io/badge/Backend-Rust%20%2B%20SQLite-DEA584?style=flat-square&logo=rust&logoColor=black)
 ![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)
+[![Підтримати автора](https://img.shields.io/badge/☕_Підтримати_автора-Monobank-111827?style=flat-square&logo=buymeacoffee&logoColor=white)](https://send.monobank.ua/jar/7ZLZQoxhi9)
 
 </div>
+
+<details>
+<summary><b>☕ Підтримати розвиток українського проєкту (Банка Monobank та реквізити)</b></summary>
+
+* 🔗 **Посилання на Банку:** [send.monobank.ua/jar/7ZLZQoxhi9](https://send.monobank.ua/jar/7ZLZQoxhi9)
+* 💳 **Номер картки Банки:** `4874 1000 3558 2223`
+* 🏦 **IBAN («УКРАЇНСЬКИЙ КОНТЕНТ»):** `UA163220010000026200386699606`
+* 🆔 **ІПН / ЄДРПОУ:** `3403609419`
+* 📝 **Призначення платежу:** `Поповнення рахунку Банки`
+
+</details>
 
 ---
 
