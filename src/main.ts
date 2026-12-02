@@ -2621,7 +2621,7 @@ document.addEventListener("click", async (e) => {
         statsEl.innerHTML = `
           Завантажено: <b>${s.cached_count.toLocaleString("uk-UA")}</b> з <b>${s.total_cards.toLocaleString("uk-UA")}</b> карток (${pct.toFixed(1)}%)<br/>
           Зайнято на диску: <b style="color:#38bdf8;">${fmtBytes(s.used_bytes)}</b> • Повна база займе: <b>~${fmtBytes(s.est_std_bytes)}</b> (Стандарт) або <b>~${fmtBytes(s.est_hd_bytes)}</b> (HD)<br/>
-          <span style="font-size:10.5px; color:#64748b;">Папка: ${s.cache_path}</span>
+          <span style="font-size:10.5px; color:#38bdf8;">${s.status_msg ? s.status_msg + " • " : ""}</span><span style="font-size:10.5px; color:#64748b;">Папка: ${s.cache_path}</span>
         `;
       }
       if (startBtn && stopBtn) {
