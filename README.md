@@ -1,15 +1,58 @@
-# Tauri + Vanilla TS
+<div align="center">
 
+# 🃏 GuppyCard Widget
 
-## ⬇️ Завантажити інсталятор (v0.1.0)
+**Інтерактивний кросплатформний десктоп-віджет для колекціонування, перекладу та побудови колод Pokémon TCG**
 
-* **🪟 Windows (64-bit):** [Завантажити `GuppyCard Widget_0.1.0_x64-setup.exe`](https://github.com/tspitbull1/cardbase/raw/main/releases/GuppyCard%20Widget_0.1.0_x64-setup.exe) *(при попередженні SmartScreen натисніть **Докладніше → Виконати в будь-якому разі**)*
-* **🐧 Linux (Ubuntu / Debian):** [Завантажити `GuppyCard Widget_0.1.0_amd64.deb`](https://github.com/tspitbull1/cardbase/raw/main/releases/GuppyCard%20Widget_0.1.0_amd64.deb)
+[![Build Installers](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0284c7?style=flat-square)
+![Tauri](https://img.shields.io/badge/Tauri-v2-FFC131?style=flat-square&logo=tauri&logoColor=black)
+![Rust](https://img.shields.io/badge/Backend-Rust%20%2B%20SQLite-DEA584?style=flat-square&logo=rust&logoColor=black)
+![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)
+
+</div>
 
 ---
 
-This template should help get you started developing with Tauri in vanilla HTML, CSS and Typescript.
+## ⬇️ Швидке завантаження (v0.1.0)
 
-## Recommended IDE Setup
+| Операційна система | Формат | Пряме посилання |
+| :--- | :--- | :--- |
+| **🪟 Windows (64-bit)** | Інсталятор `.exe` | [**Завантажити `GuppyCard Widget_0.1.0_x64-setup.exe`**](https://github.com/tspitbull1/cardbase/raw/main/releases/GuppyCard%20Widget_0.1.0_x64-setup.exe) |
+| **🐧 Linux (Ubuntu / Debian)** | Пакет `.deb` | [**Завантажити `GuppyCard Widget_0.1.0_amd64.deb`**](https://github.com/tspitbull1/cardbase/raw/main/releases/GuppyCard%20Widget_0.1.0_amd64.deb) |
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+> **💡 Для Windows:** Якщо SmartScreen покаже попередження при запуску, натисніть **«Докладніше» (More info)** → **«Виконати в будь-якому разі» (Run anyway)**.
+
+---
+
+## ✨ Основні можливості
+
+* **🇺🇦 Офлайн-база на 20 635+ карток з українським перекладом:** Пошук за назвою, сетом, типом, рідкістю, HP та текстом атак і здібностей.
+* **✨ Інтерактивна 3D-картка та голографія:** Паралакс, переливання фольги та переворот на тильну сторону по кліку.
+* **🎲 Генератор 60-карткових колод:** Автоматична збірка колод під формати **Standard** та **Expanded**.
+* **🔍 Масштабування (25% – 200%):** Окреме регулювання розміру картки та шрифту перекладу.
+* **📌 Always-on-Top:** Закріплення поверх усіх вікон (Win32 API на Windows, `wmctrl` на Linux).
+
+---
+
+## ⌨️ Керування
+
+| Дія | Керування |
+| :--- | :--- |
+| **Перевернути картку** | Лівий клік по картці |
+| **Випадкова картка** | Клавіша `Space` або кнопка **🎲** |
+| **Масштаб картки (25% – 200%)** | Кнопка **🔍** на верхній панелі |
+| **Закріпити поверх вікон** | Іконка замка **🔒** |
+
+---
+
+## 🛠️ Локальна збірка
+
+    git clone [https://github.com/tspitbull1/cardbase.git](https://github.com/tspitbull1/cardbase.git)
+    cd cardbase && npm install
+    gunzip -kf src-tauri/resources/guppylm_cards.db.gz
+    npm run tauri dev
+
+## 📄 Ліцензія
+
+Проєкт поширюється під ліцензією [MIT](LICENSE).
