@@ -2239,11 +2239,7 @@ initGuppyViewer();
         if (zoomVal) zoomVal.textContent = `${Math.round(targetZoom * 100)}%`;
 
         const appEl = document.getElementById("app") || document.body;
-        // Масштабуємо вміст віджета
-        if (appEl) {
-          (appEl as HTMLElement).style.transformOrigin = "top center";
-          (appEl as HTMLElement).style.transform = targetZoom === 1.0 ? "none" : `scale(${targetZoom})`;
-        }
+        if (appEl) (appEl as HTMLElement).style.transform = "none";
       };
     }
   } catch (err) {
@@ -2312,11 +2308,7 @@ initGuppyViewer();
         if (zVal) zVal.textContent = `${Math.round(targetScale * 100)}%`;
 
         const appEl = document.getElementById("app") || document.body;
-        if (appEl) {
-          (appEl as HTMLElement).style.transformOrigin = "top center";
-          (appEl as HTMLElement).style.transform = targetScale === 1.0 ? "none" : `scale(${targetScale})`;
-          (appEl as HTMLElement).style.transition = "transform 0.15s ease-out";
-        }
+        if (appEl) (appEl as HTMLElement).style.transform = "none";
       };
     }
   } catch (err) {
@@ -2367,31 +2359,34 @@ initGuppyViewer();
       };
     }
 
-    // 2. Зум (100% -> 125% -> 150% -> 175% -> 200% -> 100%)
+    // 2. Зум виключно для 3D-картки (тулбар і кнопки вікна завжди залишаються 1:1)
     const bZoom = document.getElementById("btn-zoom");
     const valZoom = document.getElementById("zoom-val");
     const zoomSteps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-    let curZIdx = 0;
+    let curZIdx = 3; // старт зі 100%
 
     if (bZoom) {
       bZoom.onclick = async (e) => {
         e.preventDefault();
+        e.stopPropagation();
         curZIdx = (curZIdx + 1) % zoomSteps.length;
         const targetScale = zoomSteps[curZIdx];
         if (valZoom) valZoom.textContent = `${Math.round(targetScale * 100)}%`;
 
+        const appEl = document.getElementById("app") || document.body;
+        if (appEl) (appEl as HTMLElement).style.transform = "none";
+
         (window as any).currentCardZoom = targetScale;
 
-        // Збільшуємо розмір самого вікна віджета під 150-200% зум
+        // Адаптуємо розмір вікна, зберігаючи достатню ширину для кнопок керування вікном
         try {
           const cardDisplayW = Math.round(330 * targetScale);
           const cardDisplayH = Math.round(460 * targetScale);
-          const newW = Math.max(380, cardDisplayW + 36);
-          const newH = Math.min(window.screen.availHeight - 40, cardDisplayH + 250);
+          const newW = Math.max(390, cardDisplayW + 36);
+          const newH = Math.max(360, Math.min(window.screen.availHeight - 40, cardDisplayH + 240));
           await appWin.setSize(new LogicalSize(newW, newH));
         } catch (err) {}
 
-        // Перемальовуємо сцену з новим розміром картки
         setTimeout(() => {
           (window as any).resetToCenter?.();
         }, 50);
