@@ -56,3 +56,16 @@
 ## 📄 Ліцензія
 
 Проєкт поширюється під ліцензією [MIT](LICENSE).
+
+## 📁 Шляхи зберігання даних
+
+Після першого запуску база даних автоматично розгортається у профіль користувача:
+
+* **Windows:** `%APPDATA%\com.guppylm.widget\guppylm_cards.db`
+* **Linux:** `~/.local/share/com.guppylm.widget/guppylm_cards.db`
+
+## 📸 Прев'ю
+
+<p align="center">
+  <img src="docs/card-back-preview.png" alt="GuppyCard Widget" width="240" />
+</p>
