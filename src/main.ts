@@ -564,7 +564,14 @@ async function initGuppyViewer() {
     }
 
     frontSpriteContainer.removeChildren();
-    const rawImg = c.image_base64 || c.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
+    let rawImg = c.image_base64 || c.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
+    try {
+      const cardId = String(c.id || meta["id"] || "");
+      if (cardId) {
+        const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId });
+        if (cachedDataUrl) rawImg = cachedDataUrl;
+      }
+    } catch (_) {}
     if (rawImg && rawImg !== "None") {
       try {
         const tex = await loadTexture(rawImg);
@@ -2537,3 +2544,110 @@ document.addEventListener("click", async (e) => {
     window.open("https://github.com/tspitbull1/cardbase", "_blank");
   }
 });
+
+// Менеджер завантаження повної офлайн-бази зображень на диск
+(() => {
+  const fmtBytes = (b: number) => {
+    if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(2) + " ГБ";
+    if (b >= 1024 ** 2) return (b / 1024 ** 2).toFixed(1) + " МБ";
+    return Math.round(b / 1024) + " КБ";
+  };
+
+  let pollTimer: number | null = null;
+
+  const ensurePanel = () => {
+    let panel = document.getElementById("offline-db-panel");
+    if (panel) return panel;
+    const modalContent = document.getElementById("modal-content");
+    if (!modalContent) return null;
+
+    panel = document.createElement("div");
+    panel.id = "offline-db-panel";
+    panel.style.cssText = "margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.35); font-size:12px; color:#e2e8f0;";
+    panel.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong style="color:#38bdf8;">💾 Офлайн-база зображень на диску</strong>
+        <button type="button" id="offline-panel-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:13px;">✕</button>
+      </div>
+      <div id="offline-stats-text" style="color:#cbd5e1; line-height:1.45; margin-bottom:8px;">Завантаження статистики...</div>
+      <div style="width:100%; height:7px; background:rgba(51,65,85,0.8); border-radius:4px; overflow:hidden; margin-bottom:10px;">
+        <div id="offline-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg,#0284c7,#38bdf8); transition:width 0.3s;"></div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+        <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-size:11.5px; color:#94a3b8;">
+          <input type="checkbox" id="offline-hd-toggle" /> HD якість (~8.6 ГБ замість ~3.8 ГБ)
+        </label>
+        <div style="margin-left:auto; display:flex; gap:6px;">
+          <button type="button" id="offline-start-btn" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Завантажити</button>
+          <button type="button" id="offline-stop-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(120,53,15,0.4); color:#fcd34d; display:none;">⏸️ Зупинити</button>
+          <button type="button" id="offline-clear-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(239,68,68,0.4); background:rgba(127,29,29,0.4); color:#fca5a5;">🗑️ Очистити</button>
+        </div>
+      </div>
+    `;
+    modalContent.prepend(panel);
+
+    panel.querySelector("#offline-panel-close")?.addEventListener("click", () => panel?.remove());
+    panel.querySelector("#offline-start-btn")?.addEventListener("click", async () => {
+      const hd = (document.getElementById("offline-hd-toggle") as HTMLInputElement)?.checked || false;
+      await invoke("start_offline_download", { hd });
+      refreshStats();
+    });
+    panel.querySelector("#offline-stop-btn")?.addEventListener("click", async () => {
+      await invoke("stop_offline_download");
+      refreshStats();
+    });
+    panel.querySelector("#offline-clear-btn")?.addEventListener("click", async () => {
+      await invoke("clear_offline_cache");
+      refreshStats();
+    });
+    return panel;
+  };
+
+  const refreshStats = async () => {
+    try {
+      const s = await invoke<any>("get_offline_cache_stats");
+      const btn = document.getElementById("btn-offline-db");
+      if (btn) {
+        btn.textContent = s.used_bytes > 0 ? `📥 Офлайн (${fmtBytes(s.used_bytes)})` : "📥 Офлайн-база";
+      }
+      const statsEl = document.getElementById("offline-stats-text");
+      const barEl = document.getElementById("offline-progress-bar");
+      const startBtn = document.getElementById("offline-start-btn") as HTMLButtonElement | null;
+      const stopBtn = document.getElementById("offline-stop-btn") as HTMLButtonElement | null;
+
+      if (statsEl && barEl) {
+        const pct = s.total_cards > 0 ? Math.min(100, (s.cached_count / s.total_cards) * 100) : 0;
+        barEl.style.width = pct.toFixed(1) + "%";
+        statsEl.innerHTML = `
+          Завантажено: <b>${s.cached_count.toLocaleString("uk-UA")}</b> з <b>${s.total_cards.toLocaleString("uk-UA")}</b> карток (${pct.toFixed(1)}%)<br/>
+          Зайнято на диску: <b style="color:#38bdf8;">${fmtBytes(s.used_bytes)}</b> • Повна база займе: <b>~${fmtBytes(s.est_std_bytes)}</b> (Стандарт) або <b>~${fmtBytes(s.est_hd_bytes)}</b> (HD)<br/>
+          <span style="font-size:10.5px; color:#64748b;">Папка: ${s.cache_path}</span>
+        `;
+      }
+      if (startBtn && stopBtn) {
+        startBtn.style.display = s.is_downloading ? "none" : "inline-block";
+        stopBtn.style.display = s.is_downloading ? "inline-block" : "none";
+      }
+    } catch (e) {
+      console.warn("offline stats error:", e);
+    }
+  };
+
+  document.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest("#btn-offline-db");
+    if (!btn) return;
+    e.preventDefault();
+    const existing = document.getElementById("offline-db-panel");
+    if (existing) {
+      existing.remove();
+      return;
+    }
+    ensurePanel();
+    refreshStats();
+    if (!pollTimer) {
+      pollTimer = window.setInterval(() => {
+        if (document.getElementById("offline-db-panel")) refreshStats();
+      }, 1500);
+    }
+  });
+})();
