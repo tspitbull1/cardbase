@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <title>GuppyLM 3D Card Viewer</title>
+  
+  <style id="toolbar-lock-style">
+    /* Фіксована капсула верхньої панелі (не залежить від зуму карти лупою) */
+    header, #app-titlebar {
+      width: 506px !important;
+      min-width: 506px !important;
+      max-width: 506px !important;
+      height: 34px !important;
+      position: fixed !important;
+      top: 6px !important;
+      left: 50% !important;
+      transform: translateX(-50%) !important;
+      z-index: 9990 !important;
+      box-sizing: border-box !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 3px !important;
+      padding: 4px 6px 4px 54px !important;
+      overflow: visible !important;
+      transition: opacity 0.2s ease, transform 0.2s ease !important;
+    }
+
+    header.bar-hidden,
+    header[data-bar-hidden="true"] {
+      display: none !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .drag-handle-minimal {
+      padding: 0 2px !important;
+      margin: 0 !important;
+      flex-shrink: 0 !important;
+    }
+
+    .search-box {
+      display: flex !important;
+      align-items: center !important;
+      gap: 3px !important;
+      margin: 0 !important;
+      flex-shrink: 0 !important;
+    }
+
+    .window-actions {
+      display: flex !important;
+      align-items: center !important;
+      gap: 3px !important;
+      margin: 0 !important;
+      flex-shrink: 0 !important;
+    }
+
+    .tools-dropdown-container {
+      display: none !important;
+    }
+
+    header input[type="text"],
+    header input[type="search"],
+    #search-input,
+    .search-input {
+      width: 60px !important;
+      min-width: 60px !important;
+      max-width: 60px !important;
+      height: 24px !important;
+      font-size: 10.5px !important;
+      padding: 2px 5px !important;
+      box-sizing: border-box !important;
+      flex-shrink: 0 !important;
+    }
+
+    header button,
+    header .action-btn {
+      height: 24px !important;
+      padding: 0 5px !important;
+      margin: 0 !important;
+      font-size: 10.5px !important;
+      line-height: 1 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      box-sizing: border-box !important;
+      flex-shrink: 0 !important;
+    }
+
+    #btn-open-filter,
+    #btn-game-modes,
+    #btn-random,
+    #btn-timer,
+    #btn-minimize,
+    #btn-maximize,
+    #btn-close {
+      width: 24px !important;
+      min-width: 24px !important;
+      max-width: 24px !important;
+      padding: 0 !important;
+    }
+
+    #btn-zoom {
+      width: 46px !important;
+      min-width: 46px !important;
+      max-width: 46px !important;
+      padding: 0 3px !important;
+      font-size: 10px !important;
+    }
+
+    /* Покебол згортання панелі — жорстко зафіксований усередині лівого краю капсули */
+    #green-bar-toggle {
+      position: fixed !important;
+      top: 11px !important;
+      left: calc(50% - 247px) !important;
+      z-index: 2147483647 !important;
+      width: 24px !important;
+      height: 24px !important;
+      border-radius: 50% !important;
+      background: rgba(15, 23, 42, 0.95) !important;
+      border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      pointer-events: auto !important;
+      box-shadow: none !important;
+      transition: transform 0.15s ease, left 0.2s ease !important;
+      padding: 0 !important;
+      -webkit-app-region: no-drag !important;
+    }
+    #green-bar-toggle:hover {
+      transform: scale(1.12) !important;
+      box-shadow: none !important;
+    }
+    #green-bar-toggle .pk-closed { display: none; }
+    #green-bar-toggle .pk-open { display: block; }
+    body.toolbar-is-hidden #green-bar-toggle .pk-closed { display: block; }
+    body.toolbar-is-hidden #green-bar-toggle .pk-open { display: none; }
+    body.toolbar-is-hidden #green-bar-toggle {
+      left: calc(50% - 24.5px) !important;
+      border-color: rgba(248, 113, 113, 0.8) !important;
+      box-shadow: none !important;
+    }
+
+    /* Колодка "Поверх усіх вікон" — жорстко поруч із Покеболом */
+    #pin-always-on-top {
+      position: fixed !important;
+      top: 11px !important;
+      left: calc(50% - 220px) !important;
+      z-index: 2147483647 !important;
+      width: 22px !important;
+      height: 24px !important;
+      border-radius: 6px !important;
+      background: rgba(15, 23, 42, 0.92) !important;
+      border: 1px solid rgba(148, 163, 184, 0.35) !important;
+      color: #94a3b8 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      pointer-events: auto !important;
+      box-shadow: none !important;
+      transition: transform 0.15s ease, left 0.2s ease !important;
+      padding: 0 !important;
+      -webkit-app-region: no-drag !important;
+    }
+    #pin-always-on-top:hover {
+      transform: scale(1.1) !important;
+      color: #f8fafc !important;
+      border-color: rgba(250, 204, 21, 0.65) !important;
+      box-shadow: none !important;
+    }
+    #pin-always-on-top.pinned {
+      background: rgba(250, 204, 21, 0.18) !important;
+      border-color: #facc15 !important;
+      color: #fde047 !important;
+      box-shadow: none !important;
+    }
+    body.toolbar-is-hidden #pin-always-on-top {
+      left: calc(50% + 2.5px) !important;
+    }
+  </style>
+</head>
+  <body>
+    <button type="button" id="green-bar-toggle" title="Сховати / Показати панель">
+      <!-- Відкритий Покебол (коли панель відкрита) -->
+      <svg class="pk-open" width="18" height="18" viewBox="0 0 32 32" fill="none">
+        <path d="M4 12C4 6.5 9.4 2.5 16 2.5C22.6 2.5 28 6.5 28 12H4Z" fill="#ef4444" stroke="#0f172a" stroke-width="2"/>
+        <ellipse cx="16" cy="15.5" rx="9" ry="4" fill="#38bdf8" fill-opacity="0.75"/>
+        <circle cx="16" cy="15.5" r="3.2" fill="#e0f2fe"/>
+        <path d="M28 19C28 25.2 22.6 29.5 16 29.5C9.4 29.5 4 25.2 4 19H28Z" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+        <circle cx="16" cy="19" r="3.6" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+        <circle cx="16" cy="19" r="1.5" fill="#38bdf8"/>
+      </svg>
+      <!-- Закритий Покебол (коли панель згорнута) -->
+      <svg class="pk-closed" width="18" height="18" viewBox="0 0 32 32" fill="none">
+        <path d="M3 16C3 8.82 8.82 3 16 3C23.18 3 29 8.82 29 16H3Z" fill="#ef4444"/>
+        <path d="M29 16C29 23.18 23.18 29 16 29C8.82 29 3 23.18 3 16H29Z" fill="#f8fafc"/>
+        <circle cx="16" cy="16" r="13" stroke="#0f172a" stroke-width="2.2"/>
+        <line x1="3" y1="16" x2="29" y2="16" stroke="#0f172a" stroke-width="2.5"/>
+        <circle cx="16" cy="16" r="4.5" fill="#f8fafc" stroke="#0f172a" stroke-width="2.2"/>
+        <circle cx="16" cy="16" r="2" fill="#ef4444"/>
+      </svg>
+    </button>
+    <button type="button" id="pin-always-on-top" title="Режим поверх усіх вікон: ВИМКНЕНО (натисніть, щоб закріпити)">
+      <!-- Відкрита колодка (за замовчуванням) -->
+      <svg class="lock-open" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+      </svg>
+      <!-- Закрита колодка (поверх усіх вікон) -->
+      <svg class="lock-closed" style="display:none;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+    </button>
+    <!-- Зони ресайзу вікна -->
+    <div class="resize-handle top" data-direction="Top"></div>
+    <div class="resize-handle bottom" data-direction="Bottom"></div>
+    <div class="resize-handle left" data-direction="Left"></div>
+    <div class="resize-handle right" data-direction="Right"></div>
+    <div class="resize-handle top-left" data-direction="TopLeft"></div>
+    <div class="resize-handle top-right" data-direction="TopRight"></div>
+    <div class="resize-handle bottom-left" data-direction="BottomLeft"></div>
+    <div class="resize-handle bottom-right" data-direction="BottomRight"></div>
+
+    <!-- Верхня панель (HUD) -->
+    <header class="window-titlebar" id="app-titlebar">
+      <!-- Ручка перетягування вікна -->
+      <div class="drag-handle-minimal" id="window-drag-region" title="Потягніть для переміщення вікна">
+        <span class="drag-icon">⋮⋮</span>
+      </div>
+
+      <!-- Пошук + кнопка фільтра -->
+      <div class="search-box" style="display:flex; align-items:center; gap:4px;">
+        <input type="text" id="search-input" placeholder="🔍 Пошук..." autocomplete="off" />
+        <button type="button" id="btn-open-filter" class="action-btn" title="Фільтр і сортування карток" style="padding:2px 5px; position:relative;">🌪️<span id="filter-active-dot" class="hidden" style="position:absolute; top:-2px; right:-2px; width:7px; height:7px; border-radius:50%; background:#38bdf8;"></span></button>
+        <button id="btn-game-modes" title="Формати та правила гри Pokémon TCG" style="position:relative; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; background:rgba(30, 41, 59, 0.9); border:1px solid rgba(56, 189, 248, 0.35); cursor:pointer; padding:0; margin-left:0; flex-shrink:0;">
+  <svg width="17" height="17" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="pkRed" x1="4" y1="3" x2="26" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff5252"/>
+      <stop offset="100%" stop-color="#b91c1c"/>
+    </linearGradient>
+    <linearGradient id="pkWhite" x1="6" y1="16" x2="26" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+  <!-- Верхня червона півсфера -->
+  <path d="M3 16C3 8.8203 8.8203 3 16 3C23.1797 3 29 8.8203 29 16H3Z" fill="url(#pkRed)"/>
+  <!-- Нижня біла півсфера -->
+  <path d="M29 16C29 23.1797 23.1797 29 16 29C8.8203 29 3 23.1797 3 16H29Z" fill="url(#pkWhite)"/>
+  <!-- Відблиск зверху зліва -->
+  <ellipse cx="11" cy="8.5" rx="3.2" ry="1.6" transform="rotate(-25 11 8.5)" fill="#ffffff" fill-opacity="0.55"/>
+  <!-- Зовнішній контур та центральна лінія -->
+  <circle cx="16" cy="16" r="13" stroke="#0f172a" stroke-width="2.2"/>
+  <line x1="3" y1="16" x2="29" y2="16" stroke="#0f172a" stroke-width="2.6"/>
+  <!-- Центральна кнопка Покебола -->
+  <circle cx="16" cy="16" r="4.6" fill="#f8fafc" stroke="#0f172a" stroke-width="2.2"/>
+  <circle cx="16" cy="16" r="2.1" fill="#38bdf8"/>
+</svg>
+  <span id="game-mode-dot" style="display:none; position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:#38bdf8; box-shadow:0 0 6px #38bdf8;"></span>
+</button>
+        <div id="search-results" class="search-dropdown hidden"></div>
+      </div>
+
+      <div class="window-actions">
+        <!-- Кнопка Ключ (Випадаюче меню інструментів) -->
+        <div class="tools-dropdown-container">
+          <div id="tools-menu" class="tools-popup hidden">
+            <button type="button" id="btn-undo" class="tool-menu-item">↩️ Відміна</button>
+            <button type="button" id="btn-free-move" class="tool-menu-item">🔀 Розставити</button>
+            <button type="button" id="btn-reset-layout" class="tool-menu-item">🔄 Центр</button>
+            <button type="button" id="btn-inspect" class="tool-menu-item">🛠️ Правка (AI)</button>
+          </div>
+        </div>
+
+        
+        <button type="button" id="btn-toggle-info" class="action-btn" title="Показати/Сховати текст">📜 Текст</button>
+        <button type="button" id="btn-full-modal" class="action-btn active-glow" title="Всі метадані з бази">ℹ️ Інфо</button>
+        <button type="button" id="btn-next-card" class="action-btn primary" title="Наступна картка (Space)">🎲</button>
+        <button id="btn-zoom" class="toolbar-btn" title="Масштаб" style="color:#38bdf8; font-size:11px; padding:2px 6px; cursor:pointer; font-weight:bold;">🔍 <span id="zoom-val">100%</span></button>
+        <button type="button" id="btn-slideshow" class="action-btn" title="Автоперемикання карток (Вимк / 1с / 2с / 5с / 10с)" style="color:#fbbf24; font-size:11px; padding:2px 5px; cursor:pointer; font-weight:bold; min-width:44px; justify-content:center;">⏱️ <span id="slideshow-val"></span></button>
+        <button type="button" id="btn-minimize" class="action-btn" title="Згорнути">🗕</button>
+        <button type="button" id="btn-maximize" class="action-btn" title="На весь екран">🗖</button>
+        <button type="button" id="btn-close" class="action-btn close-btn" title="Закрити">✕</button>
+      </div>
+    </header>
+
+    <!-- Плашка перекладу картки -->
+    <div id="card-translation-overlay" class="translation-overlay">
+      <div class="translation-header">
+        <span id="trans-title" class="trans-title">Завантаження...</span>
+        <span id="trans-badge" class="trans-badge">HP --</span>
+      </div>
+      <div id="trans-body" class="trans-body"></div>
+    </div>
+
+    <!-- Модальне вікно фільтрів та сортування -->
+    <div id="filter-modal" class="modal-backdrop hidden">
+      <div class="modal-card" style="max-width: 560px; width: 94vw; max-height: 88vh; display: flex; flex-direction: column;">
+        <div class="modal-header">
+          <h3 id="filter-modal-title">🌪️ Фільтр та сортування карток</h3>
+          <button type="button" id="btn-close-filter" class="modal-close-btn">✕</button>
+        </div>
+        <div class="modal-body" id="filter-modal-body" style="overflow-y: auto; flex: 1; padding: 12px;">
+          <p style="color:#94a3b8; font-size:12px;">Завантаження параметрів бази...</p>
+        </div>
+        <div class="filter-footer">
+          <button type="button" id="btn-clear-filters" class="filter-btn-secondary">🗑️ Очистити фільтри</button>
+          <button type="button" id="btn-apply-filters" class="filter-btn-primary">✅ Застосувати</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальне вікно всіх метаданих (Кнопка ℹ️ Інфо) -->
+    <div id="full-info-modal" class="modal-backdrop hidden">
+      <div class="modal-card" style="display:flex; flex-direction:column; max-height:88vh;">
+        <div class="modal-header">
+          <h3 id="modal-card-title">Метадані картки</h3>
+          <button type="button" id="btn-close-modal" class="modal-close-btn">✕</button>
+        </div>
+        <div class="modal-body" id="modal-content" style="flex:1; overflow-y:auto;"></div>
+        <div class="filter-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid rgba(148,163,184,0.2);">
+          <span style="font-size:11px; color:#94a3b8;">GuppyLM 3D Card Viewer • cardbase</span>
+          <a href="https://github.com/tspitbull1/cardbase" target="_blank" rel="noopener noreferrer" id="btn-about-project" class="filter-btn-primary" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; font-size:11.5px; text-decoration:none; cursor:pointer;">
+            <span>🌐 Про проєкт (GitHub)</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    
+
+    <!-- Gizmo маніпулятор -->
+    <div id="gizmo-overlay" class="hidden">
+      <div class="gizmo-handle br" data-resize="both" title="Ширина і висота"></div>
+      <div class="gizmo-handle r" data-resize="width" title="Ширина"></div>
+      <div class="gizmo-handle b" data-resize="height" title="Висота"></div>
+    </div>
+
+    <div id="canvas-container"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

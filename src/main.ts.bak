@@ -1,0 +1,969 @@
+(window as any).currentCardZoom = 1.0;
+import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import gsap from "gsap";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+
+interface SearchItem {
+  id: string;
+  label: string;
+}
+
+async function initGuppyViewer() {
+  const container = document.getElementById("canvas-container")!;
+  const appWindow = getCurrentWindow();
+
+  // Ресайз вікна
+  document.querySelectorAll(".resize-handle").forEach((handle) => {
+    handle.addEventListener("mousedown", async (e) => {
+      const mouseEvent = e as MouseEvent;
+      if (mouseEvent.buttons === 1) {
+        const direction = handle.getAttribute("data-direction");
+        if (direction) {
+          e.preventDefault();
+          e.stopPropagation();
+          await (appWindow as any).startResizeDragging(direction);
+        }
+      }
+    });
+  });
+
+  // Переміщення вікна
+  document.getElementById("window-drag-region")?.addEventListener("mousedown", async (e) => {
+    if ((e as MouseEvent).buttons === 1) {
+      e.preventDefault();
+      await appWindow.startDragging();
+    }
+  });
+
+  document.getElementById("btn-minimize")?.addEventListener("click", () => appWindow.minimize());
+  document.getElementById("btn-maximize")?.addEventListener("click", async () => {
+    if (await appWindow.isMaximized()) await appWindow.unmaximize();
+    else await appWindow.maximize();
+  });
+  document.getElementById("btn-close")?.addEventListener("click", () => appWindow.close());
+
+  // PixiJS
+  const app = new Application();
+  await app.init({
+    resizeTo: window,
+    backgroundAlpha: 0,
+    antialias: true,
+    resolution: Math.max(window.devicePixelRatio || 1, 2),
+    autoDensity: true,
+  });
+  container.appendChild(app.canvas);
+
+  const CARD_W = 330;
+  const CARD_H = 460;
+  const RADIUS = 18;
+
+  const cardRoot = new Container();
+  cardRoot.eventMode = "static";
+  cardRoot.cursor = "pointer";
+  app.stage.addChild(cardRoot);
+
+  const frontContainer = new Container();
+  const frontBg = new Graphics()
+    .roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS)
+    .fill({ color: 0x111827 })
+    .stroke({ width: 2, color: 0x38bdf8 });
+  const frontSpriteContainer = new Container();
+
+  const glare = new Graphics()
+    .poly([-180, -CARD_H, -90, -CARD_H, 140, CARD_H, 50, CARD_H])
+    .fill({ color: 0x38bdf8, alpha: 0.28 })
+    .poly([-70, -CARD_H, -20, -CARD_H, 220, CARD_H, 170, CARD_H])
+    .fill({ color: 0xf43f5e, alpha: 0.22 });
+  const mask = new Graphics().roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS).fill(0xffffff);
+  glare.mask = mask;
+  glare.x = -CARD_W * 2;
+
+  frontContainer.addChild(frontBg, frontSpriteContainer, mask, glare);
+
+  const backContainer = new Container();
+  backContainer.visible = false;
+  const backBg = new Graphics()
+    .roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS)
+    .fill({ color: 0x0f172a })
+    .stroke({ width: 2, color: 0xf59e0b });
+  const backSpriteContainer = new Container();
+  backContainer.addChild(backBg, backSpriteContainer);
+
+  cardRoot.addChild(frontContainer, backContainer);
+
+  const transOverlay = document.getElementById("card-translation-overlay")!;
+  const alignTranslationUnderCard = () => {
+    const tBody = document.getElementById("trans-body");
+    const panel = (tBody?.parentElement || document.getElementById("card-translation-overlay") || document.getElementById("info-panel")) as HTMLElement | null;
+    if (!panel) return;
+    const cardBottomY = cardRoot.y + (CARD_H * cardRoot.scale.y) / 2;
+
+    panel.style.position = "fixed";
+    panel.style.setProperty("top", `${Math.round(cardBottomY + 8)}px`, "important");
+    panel.style.setProperty("bottom", "auto", "important");
+    panel.style.bottom = "auto";
+    panel.style.left = "50%";
+    panel.style.transform = "translateX(-50%)";
+    panel.style.width = `${Math.min(window.innerWidth - 20, Math.max(330, Math.round(CARD_W * cardRoot.scale.x)))}px`;
+    panel.style.maxHeight = `${Math.max(150, window.innerHeight - Math.round(cardBottomY) - 16)}px`;
+    panel.style.overflowY = "auto";
+    panel.style.zIndex = "50";
+  };
+
+  (window as any).gsap = gsap;
+  (window as any).cardRoot = cardRoot;
+  const resetToCenter = () => {
+    app.renderer.resize(window.innerWidth, window.innerHeight);
+    const zoom = (window as any).currentCardZoom || 1.0;
+
+    // Базовий масштаб картки (при 100% займає ~62% висоти, щоб знизу лишалось місце для тексту)
+    const baseScale = Math.min((window.innerWidth - 28) / CARD_W, 0.72);
+    const finalScale = baseScale * zoom;
+    cardRoot.scale.set(finalScale);
+
+    cardRoot.x = window.innerWidth / 2;
+    cardRoot.y = 46 + (CARD_H * finalScale) / 2;
+    alignTranslationUnderCard();
+  };
+  (window as any).resetToCenter = resetToCenter;
+
+  window.addEventListener("resize", () => {
+    app.renderer.resize(window.innerWidth, window.innerHeight);
+    resetToCenter();
+  });
+
+  let currentCard: any = null;
+  let isFlipped = false;
+  let isFlipping = false;
+
+  const loadTexture = (src: string): Promise<Texture> => {
+    return new Promise((resolve) => {
+      let finalSrc = src.trim();
+      if (!finalSrc.startsWith('data:') && !finalSrc.startsWith('http') && !finalSrc.startsWith('/') && !finalSrc.startsWith('asset:')) {
+        finalSrc = `data:image/png;base64,${finalSrc}`;
+      } else if (finalSrc.startsWith('/')) {
+        // Локальний шлях до файлу перетворюємо на tauri asset url
+        finalSrc = `https://asset.localhost${finalSrc}`;
+      }
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const tex = Texture.from(img);
+        tex.source.scaleMode = 'linear';
+        resolve(tex);
+      };
+      img.onerror = (e) => {
+        console.warn("Помилка завантаження текстури:", e);
+        resolve(Texture.EMPTY);
+      };
+      img.src = finalSrc;
+    });
+  };
+
+  const renderCardData = async (card: any) => {
+    currentCard = card;
+    const c = card;
+    const meta = c.all_meta || c.allMeta || {};
+
+    const mainTitle = c.name_uk || c.nameUk || c.name_en || c.nameEn;
+    const subTitle = (c.name_en || c.nameEn) && (c.name_uk || c.nameUk) ? ` (${c.name_en || c.nameEn})` : "";
+
+    const transTitle = document.getElementById("trans-title");
+    if (transTitle) transTitle.innerText = `${c.id} • ${mainTitle}${subTitle}`;
+
+    const hpVal = meta["hp"] || meta["supertype"] || "";
+    const transBadge = document.getElementById("trans-badge");
+    if (transBadge) transBadge.innerText = hpVal ? `${hpVal} ${meta["types"] || ""}` : c.id;
+
+    const transBody = document.getElementById("trans-body");
+    if (transBody) {
+      let attacksHtml = "";
+
+      const attacksRaw = c.attacks_json || c.attacksJson || meta["attacks_json"] || "";
+      let parsedAttacks: any[] = [];
+      if (attacksRaw && attacksRaw.trim() !== "[]" && attacksRaw.trim() !== "") {
+        try {
+          parsedAttacks = JSON.parse(attacksRaw);
+        } catch {}
+      }
+
+      if (parsedAttacks.length > 0) {
+        parsedAttacks.forEach((a) => {
+          attacksHtml += `
+            <div class="trans-attack">
+              <strong>⚔️ ${a.name || "Атака"}</strong> [Шкода: <strong>${a.damage || "0"}</strong>]<br/>
+              <span>${a.text || "Без додаткового ефекту"}</span>
+            </div>
+          `;
+        });
+      }
+
+      const descText = 
+        c.rules_summary || 
+        c.rulesSummary || 
+        meta["flavor_text_uk"] || 
+        meta["flavor_text_ua"] || 
+        meta["flavor_text"] || 
+        meta["rules_summary"] || 
+        meta["description"] || 
+        "";
+
+      let bottomHtml = "";
+      if (descText && descText !== "None" && String(descText).trim().length > 0) {
+        const label = parsedAttacks.length > 0 ? "📜 Опис / Правило:" : "📜 Текст карти:";
+        bottomHtml = `<div class="trans-bottom-desc"><strong>${label}</strong><br/><span>${descText}</span></div>`;
+      }
+
+      const cleanVal = (v: unknown) => {
+        if (v === null || v === undefined) return "—";
+        const s = String(v).trim();
+        return (!s || s === "None" || s === "null") ? "—" : s;
+      };
+      const rawPrice = cleanVal(meta["market_price_2026"] ?? meta["price_estimate_2026_usd"]);
+      const rawCurr = cleanVal(meta["currency"]);
+      const priceStr = (rawPrice !== "—" && rawCurr !== "—" && !rawPrice.includes(rawCurr))
+        ? `${rawPrice} ${rawCurr}`
+        : rawPrice;
+      const rarityStr = cleanVal(meta["rarity_percentage"] ?? meta["rarity_rate_pct"]);
+      const periodStr = cleanVal(meta["release_period"] ?? meta["release_year"]);
+
+      const miniStatsHtml = `<div class="trans-bottom-grid">
+        <div class="trans-mini-box">${priceStr}</div>
+        <div class="trans-mini-box">${rarityStr}</div>
+        <div class="trans-mini-box">${periodStr}</div>
+      </div>`;
+
+      transBody.innerHTML = (attacksHtml + bottomHtml + miniStatsHtml) || `<div class="trans-rule">Немає додаткового опису.</div>`;
+    }
+
+    frontSpriteContainer.removeChildren();
+    const rawImg = c.image_base64 || c.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
+    if (rawImg && rawImg !== "None") {
+      try {
+        const tex = await loadTexture(rawImg);
+        const sprite = new Sprite(tex);
+        sprite.anchor.set(0.5);
+        sprite.width = CARD_W;
+        sprite.height = CARD_H;
+        
+        const imgMask = new Graphics().roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS).fill(0xffffff);
+        sprite.mask = imgMask;
+        frontSpriteContainer.addChild(imgMask, sprite);
+      } catch (err) {
+        console.error("Не вдалося відрендерити спрайт:", err);
+      }
+    }
+
+    backSpriteContainer.removeChildren();
+    const backImg = c.back_image_base64 || c.backImageBase64;
+    if (backImg) {
+      const backTex = await loadTexture(backImg);
+      const backSprite = new Sprite(backTex);
+      backSprite.anchor.set(0.5);
+      backSprite.width = CARD_W;
+      backSprite.height = CARD_H;
+      const bMask = new Graphics().roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS).fill(0xffffff);
+      backSprite.mask = bMask;
+      backSpriteContainer.addChild(bMask, backSprite);
+    }
+
+    glare.x = -CARD_W * 2;
+    gsap.to(glare, { x: CARD_W * 2, duration: 0.65, ease: "power2.out" });
+    alignTranslationUnderCard();
+  };
+
+  const loadRandom = async () => {
+    try {
+      const card = await invoke<any>("get_random_card");
+      await renderCardData(card);
+    } catch (e) {
+      console.error("Помилка get_random_card:", e);
+    }
+  };
+
+  document.getElementById("btn-next-card")?.addEventListener("click", loadRandom);
+
+  let showOverlay = true;
+  document.getElementById("btn-toggle-info")?.addEventListener("click", () => {
+    showOverlay = !showOverlay;
+    if (showOverlay) transOverlay.classList.remove("hidden");
+    else transOverlay.classList.add("hidden");
+  });
+
+  // ==========================================
+  // КНОПКА ℹ️ ІНФО (МОДАЛЬНЕ ВІКНО)
+  // ==========================================
+  const modal = document.getElementById("full-info-modal")!;
+  const modalTitle = document.getElementById("modal-card-title")!;
+  const modalContent = document.getElementById("modal-content")!;
+  document.getElementById("btn-close-modal")?.addEventListener("click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
+
+  document.getElementById("btn-full-modal")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!currentCard) return;
+
+    const c = currentCard;
+    const meta = c.all_meta || c.allMeta || {};
+    const name = c.name_uk || c.nameUk || c.name_en || c.nameEn || c.id;
+    modalTitle.innerText = `Метадані • ${c.id} (${name})`;
+
+    let itemsHtml = "";
+    const combined = { ...meta, id: c.id, name_en: c.name_en || c.nameEn, name_uk: c.name_uk || c.nameUk };
+
+    for (const [key, val] of Object.entries(combined)) {
+      if (!val || val === "None" || ["attacks_json", "imageBase64", "backImageBase64", "image_base64", "back_image_base64"].includes(key)) continue;
+      itemsHtml += `
+        <div class="meta-item">
+          <div class="meta-label">${key}</div>
+          <div class="meta-value">${String(val)}</div>
+        </div>
+      `;
+    }
+
+    modalContent.innerHTML = `<div class="meta-grid">${itemsHtml || "<p>Метадані відсутні</p>"}</div>`;
+    modal.classList.remove("hidden");
+  });
+
+  // ==========================================
+  // СИСТЕМА UNDO
+  // ==========================================
+  interface UndoRecord {
+    x: number;
+    y: number;
+    scaleX: number;
+    scaleY: number;
+  }
+  const undoList: UndoRecord[] = [];
+  const pushUndo = () => {
+    undoList.push({ x: cardRoot.x, y: cardRoot.y, scaleX: cardRoot.scale.x, scaleY: cardRoot.scale.y });
+    if (undoList.length > 30) undoList.shift();
+  };
+
+  const applyUndo = () => {
+    if (undoList.length === 0) return;
+    const prev = undoList.pop()!;
+    cardRoot.x = prev.x;
+    cardRoot.y = prev.y;
+    cardRoot.scale.x = (prev.scaleX) * (cardRoot.scale.y / (Math.abs(cardRoot.scale.y) || 1)) * Math.abs(cardRoot.scale.y);
+    cardRoot.scale.y = prev.scaleY;
+    alignTranslationUnderCard();
+    updateGizmoBox();
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      applyUndo();
+    }
+  });
+
+  // ==========================================
+  // РЕЖИМИ: РОЗСТАВИТИ (GIZMO) ТА ПРАВКА (AI)
+  // ==========================================
+  let isMoveMode = false;
+  let isInspectMode = false;
+  const gizmo = document.getElementById("gizmo-overlay")!;
+  
+  const btnToolsToggle = document.getElementById("btn-tools-toggle");
+  const toolsMenu = document.getElementById("tools-menu");
+
+  const updateGizmoBox = () => {
+    if (!isMoveMode) {
+      gizmo.classList.add("hidden");
+      return;
+    }
+    const w = CARD_W * cardRoot.scale.x;
+    const h = CARD_H * cardRoot.scale.y;
+    gizmo.style.left = `${cardRoot.x - w / 2}px`;
+    gizmo.style.top = `${cardRoot.y - h / 2}px`;
+    gizmo.style.width = `${w}px`;
+    gizmo.style.height = `${h}px`;
+    gizmo.classList.remove("hidden");
+  };
+
+  btnToolsToggle?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toolsMenu?.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!toolsMenu?.classList.contains("hidden") && !(e.target as HTMLElement).closest(".tools-dropdown-container")) {
+      toolsMenu?.classList.add("hidden");
+    }
+  });
+
+  // 1. Центр
+  document.getElementById("btn-reset-layout")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetToCenter();
+    updateGizmoBox();
+    toolsMenu?.classList.add("hidden");
+  });
+
+  // 2. Відміна
+  document.getElementById("btn-undo")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    applyUndo();
+    toolsMenu?.classList.add("hidden");
+  });
+
+  // 3. Розставити
+  const btnFreeMove = document.getElementById("btn-free-move")!;
+  btnFreeMove.addEventListener("click", (e) => {
+    e.stopPropagation();
+    isMoveMode = !isMoveMode;
+    toolsMenu?.classList.add("hidden");
+
+    if (isMoveMode) {
+      if (isInspectMode) {
+        isInspectMode = false;
+        document.body.style.cursor = "default";
+
+      }
+      btnToolsToggle!.style.borderColor = "#f59e0b";
+      btnToolsToggle!.style.boxShadow = "0 0 10px #f59e0b";
+      btnFreeMove.innerText = "💾 Закріпити";
+      updateGizmoBox();
+    } else {
+      btnToolsToggle!.style.borderColor = "";
+      btnToolsToggle!.style.boxShadow = "";
+      btnFreeMove.innerText = "🔀 Розставити";
+      gizmo.classList.add("hidden");
+    }
+  });
+
+  // 4. Правка (AI)
+  const btnInspect = document.getElementById("btn-inspect")!;
+  btnInspect.addEventListener("click", (e) => {
+    e.stopPropagation();
+    isInspectMode = !isInspectMode;
+    toolsMenu?.classList.add("hidden");
+
+    if (isInspectMode) {
+      if (isMoveMode) {
+        isMoveMode = false;
+        gizmo.classList.add("hidden");
+      }
+      btnToolsToggle!.style.borderColor = "#f43f5e";
+      btnToolsToggle!.style.boxShadow = "#0 0 10px #f43f5e";
+      document.body.style.cursor = "crosshair";
+      btnInspect.innerText = "🔴 Вибір елемента...";
+    } else {
+      btnToolsToggle!.style.borderColor = "";
+      btnToolsToggle!.style.boxShadow = "";
+      document.body.style.cursor = "default";
+      btnInspect.innerText = "🛠️ Правка (AI)";
+
+    }
+  });
+
+
+
+  // Взаємодія з карткою в режимах
+  let isCardDragging = false;
+  let isGizmoResizing = false;
+  let gStartX = 0;
+  let gStartY = 0;
+  let origX = 0;
+  let origY = 0;
+  let origW = 0;
+
+  cardRoot.on("pointerdown", (e) => {
+    if (isInspectMode) {
+
+      document.getElementById("ai-target-tag")!.innerText = "Виділено: #card-canvas";
+      return;
+    }
+
+    if (isMoveMode) {
+      pushUndo();
+      isCardDragging = true;
+      gStartX = e.global.x;
+      gStartY = e.global.y;
+      origX = cardRoot.x;
+      origY = cardRoot.y;
+      return;
+    }
+
+    // Flip
+    if (isFlipping) return;
+    isFlipping = true;
+    gsap.to(cardRoot.scale, {
+      x: 0,
+      duration: 0.16,
+      onComplete: () => {
+        isFlipped = !isFlipped;
+        frontContainer.visible = !isFlipped;
+        backContainer.visible = isFlipped;
+        gsap.to(cardRoot.scale, {
+          x: cardRoot.scale.y,
+          duration: 0.22,
+          ease: "back.out(1.4)",
+          onComplete: () => { isFlipping = false; alignTranslationUnderCard(); }
+        });
+      }
+    });
+  });
+
+  const handleBR = gizmo.querySelector(".gizmo-handle.br") as HTMLElement;
+  handleBR?.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    isGizmoResizing = true;
+    gStartX = e.clientX;
+    origW = CARD_W * cardRoot.scale.x;
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (isCardDragging) {
+      const dx = e.clientX - gStartX;
+      const dy = e.clientY - gStartY;
+      cardRoot.x = origX + dx;
+      cardRoot.y = origY + dy;
+      alignTranslationUnderCard();
+      updateGizmoBox();
+    } else if (isGizmoResizing) {
+      const dx = e.clientX - gStartX;
+      const newW = Math.max(140, origW + dx);
+      cardRoot.scale.set(newW / CARD_W);
+      alignTranslationUnderCard();
+      updateGizmoBox();
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    isCardDragging = false;
+    isGizmoResizing = false;
+  });
+
+  // Клік у режимі інспектора
+  document.addEventListener("click", (e) => {
+    if (!isInspectMode) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("#ai-inspector-panel") || target.closest(".tools-dropdown-container")) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    let selector = target.tagName.toLowerCase();
+    if (target.id) selector = `#${target.id}`;
+    else if (target.classList.length > 0) selector = `.${target.classList[0]}`;
+
+    document.getElementById("ai-target-tag")!.innerText = `Виділено: ${selector}`;
+
+    (document.getElementById("ai-prompt-input") as HTMLTextAreaElement)?.focus();
+  }, true);
+
+  // ==========================================
+  // ПОШУК КАРТОК (БЕЗВІДМОВНИЙ)
+  // ==========================================
+  const searchInput = document.getElementById("search-input") as HTMLInputElement;
+  const searchDropdown = document.getElementById("search-results") as HTMLDivElement;
+
+  const handleSearch = async () => {
+    const val = searchInput.value.trim();
+    if (val.length < 1) {
+      searchDropdown.classList.add("hidden");
+      searchDropdown.innerHTML = "";
+      return;
+    }
+
+    try {
+      const results = await invoke<SearchItem[]>("search_cards", { query: val });
+      if (!results || results.length === 0) {
+        searchDropdown.innerHTML = `<div class="search-item">Нічого не знайдено</div>`;
+        searchDropdown.classList.remove("hidden");
+        return;
+      }
+
+      searchDropdown.innerHTML = "";
+      results.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "search-item";
+        div.innerText = item.label;
+        div.addEventListener("mousedown", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          searchDropdown.classList.add("hidden");
+          searchInput.value = "";
+          try {
+            const card = await invoke<any>("get_card_by_id", { cardId: item.id });
+            await renderCardData(card);
+          } catch (err) {
+            console.error("Помилка завантаження картки:", err);
+          }
+        });
+        searchDropdown.appendChild(div);
+      });
+      searchDropdown.classList.remove("hidden");
+    } catch (err) {
+      console.error("Помилка search_cards:", err);
+    }
+  };
+
+  searchInput.addEventListener("input", handleSearch);
+  searchInput.addEventListener("focus", handleSearch);
+  document.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest(".search-box")) {
+      searchDropdown.classList.add("hidden");
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA")) {
+      loadRandom();
+    }
+  });
+
+  // Старт
+  resetToCenter();
+
+  try {
+    const def = await invoke<any>("get_card_by_id", { cardId: "bw10-29" });
+    await renderCardData(def);
+  } catch {
+    await loadRandom();
+  }
+}
+
+initGuppyViewer();
+
+// === Обробка кнопок вікна (Tauri v2) та циклічний Зум ===
+(async () => {
+  try {
+    const win = getCurrentWindow();
+
+    const btnMin = document.getElementById("btn-min") || document.getElementById("btn-minimize");
+    if (btnMin) {
+      btnMin.onclick = async (e) => {
+        e.stopPropagation();
+        await win.minimize();
+      };
+    }
+
+    const btnMax = document.getElementById("btn-max") || document.getElementById("btn-maximize");
+    if (btnMax) {
+      btnMax.onclick = async (e) => {
+        e.stopPropagation();
+        const maxed = await win.isMaximized();
+        if (maxed) {
+          await win.unmaximize();
+        } else {
+          await win.maximize();
+        }
+      };
+    }
+
+    const btnClose = document.getElementById("btn-close");
+    if (btnClose) {
+      btnClose.onclick = async (e) => {
+        e.stopPropagation();
+        await win.close();
+      };
+    }
+
+    const zoomBtn = document.getElementById("btn-zoom");
+    const zoomVal = document.getElementById("zoom-val");
+    const levels = [1.0, 1.25, 1.5, 1.75, 2.0];
+    let zIdx = 0;
+
+    if (zoomBtn) {
+      zoomBtn.onclick = (e) => {
+        e.stopPropagation();
+        zIdx = (zIdx + 1) % levels.length;
+        const targetZoom = levels[zIdx];
+        if (zoomVal) zoomVal.textContent = `${Math.round(targetZoom * 100)}%`;
+
+        const appEl = document.getElementById("app") || document.body;
+        // Масштабуємо вміст віджета
+        if (appEl) {
+          (appEl as HTMLElement).style.transformOrigin = "top center";
+          (appEl as HTMLElement).style.transform = targetZoom === 1.0 ? "none" : `scale(${targetZoom})`;
+        }
+      };
+    }
+  } catch (err) {
+    console.error("Window controls init error:", err);
+  }
+})();
+
+
+// === КЕРУВАННЯ ВІКНОМ ТА ЗУМ ===
+(async () => {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+
+    let isMaxState = false;
+
+    // Згортання
+    const minBtn = document.getElementById("btn-minimize") || document.getElementById("btn-min");
+    if (minBtn) {
+      minBtn.onclick = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        await win.minimize();
+      };
+    }
+
+    // Розгортання / Повернення до віконного режиму
+    const maxBtn = document.getElementById("btn-maximize") || document.getElementById("btn-max");
+    if (maxBtn) {
+      maxBtn.onclick = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const maxed = await win.isMaximized();
+        if (maxed || isMaxState) {
+          await win.unmaximize();
+          isMaxState = false;
+        } else {
+          await win.maximize();
+          isMaxState = true;
+        }
+      };
+    }
+
+    // Закриття
+    const closeBtn = document.getElementById("btn-close");
+    if (closeBtn) {
+      closeBtn.onclick = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        await win.close();
+      };
+    }
+
+    // Кнопка 🔍 Зум (100% -> 125% -> 150% -> 175% -> 100%)
+    const zBtn = document.getElementById("btn-zoom");
+    const zVal = document.getElementById("zoom-val");
+    const scales = [1.0, 1.25, 1.5, 1.75, 2.0];
+    let curScaleIdx = 0;
+
+    if (zBtn) {
+      zBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        curScaleIdx = (curScaleIdx + 1) % scales.length;
+        const targetScale = scales[curScaleIdx];
+        if (zVal) zVal.textContent = `${Math.round(targetScale * 100)}%`;
+
+        const appEl = document.getElementById("app") || document.body;
+        if (appEl) {
+          (appEl as HTMLElement).style.transformOrigin = "top center";
+          (appEl as HTMLElement).style.transform = targetScale === 1.0 ? "none" : `scale(${targetScale})`;
+          (appEl as HTMLElement).style.transition = "transform 0.15s ease-out";
+        }
+      };
+    }
+  } catch (err) {
+    console.error("Window controls error:", err);
+  }
+})();
+
+// === НАДІЙНИЙ WINDOWS CONTROLLER & ЗУМ ===
+(async () => {
+  try {
+    const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
+    const appWin = getCurrentWindow();
+
+    // 1. Кнопки вікна
+    const bMin = document.getElementById("btn-minimize") || document.getElementById("btn-min");
+    if (bMin) {
+      bMin.onclick = async (e) => {
+        e.preventDefault();
+        await appWin.minimize();
+      };
+    }
+
+    let isMaxState = false;
+    const bMax = document.getElementById("btn-maximize") || document.getElementById("btn-max");
+    if (bMax) {
+      bMax.onclick = async (e) => {
+        e.preventDefault();
+        try {
+          const maxed = await appWin.isMaximized();
+          if (maxed || isMaxState) {
+            await appWin.unmaximize();
+            isMaxState = false;
+          } else {
+            await appWin.maximize();
+            isMaxState = false;
+          }
+        } catch {
+          await appWin.toggleMaximize();
+        }
+      };
+    }
+
+    const bClose = document.getElementById("btn-close");
+    if (bClose) {
+      bClose.onclick = async (e) => {
+        e.preventDefault();
+        await appWin.close();
+      };
+    }
+
+    // 2. Зум (100% -> 125% -> 150% -> 175% -> 200% -> 100%)
+    const bZoom = document.getElementById("btn-zoom");
+    const valZoom = document.getElementById("zoom-val");
+    const zoomSteps = [1.0, 1.25, 1.5, 1.75, 2.0];
+    let curZIdx = 0;
+
+    if (bZoom) {
+      bZoom.onclick = async (e) => {
+        e.preventDefault();
+        curZIdx = (curZIdx + 1) % zoomSteps.length;
+        const targetScale = zoomSteps[curZIdx];
+        if (valZoom) valZoom.textContent = `${Math.round(targetScale * 100)}%`;
+
+        (window as any).currentCardZoom = targetScale;
+
+        // Збільшуємо розмір самого вікна віджета під 150-200% зум
+        try {
+          const cardDisplayW = Math.round(330 * targetScale);
+          const cardDisplayH = Math.round(460 * targetScale);
+          const newW = Math.max(380, cardDisplayW + 36);
+          const newH = Math.min(window.screen.availHeight - 40, cardDisplayH + 250);
+          await appWin.setSize(new LogicalSize(newW, newH));
+        } catch (err) {}
+
+        // Перемальовуємо сцену з новим розміром картки
+        setTimeout(() => {
+          (window as any).resetToCenter?.();
+        }, 50);
+      };
+    }
+
+    // 3. Автоматичний старт першої картки, якщо сцена порожня
+    setTimeout(() => {
+      const diceBtn = document.getElementById("btn-next-card");
+      if (diceBtn) {
+        diceBtn.click();
+      }
+    }, 150);
+
+  } catch (err) {
+    console.error("Помилка ініціалізації контролерів:", err);
+  }
+})();
+
+// === ПЕРЕМИКАННЯ ВИДИМОСТІ ТУЛБАРА ПО ЗЕЛЕНОМУ КРУЖЕЧКУ ===
+(() => {
+  const bindGreenBtn = () => {
+    const btn = document.getElementById("green-bar-toggle");
+    const header = document.querySelector("header") as HTMLElement | null;
+    if (!btn || !header) {
+      setTimeout(bindGreenBtn, 200);
+      return;
+    }
+
+    // Запобігаємо повторній привʼязці
+    if ((btn as any)._bound) return;
+    (btn as any)._bound = true;
+
+    let isHidden = false;
+    const toggleFn = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      isHidden = !isHidden;
+      if (isHidden) {
+        header.setAttribute("data-bar-hidden", "true");
+        header.style.setProperty("display", "none", "important");
+        document.body.classList.add("toolbar-is-hidden");
+      } else {
+        header.removeAttribute("data-bar-hidden");
+        header.style.setProperty("display", "flex", "important");
+        document.body.classList.remove("toolbar-is-hidden");
+      }
+    };
+
+    btn.addEventListener("click", toggleFn, true);
+    btn.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindGreenBtn);
+  } else {
+    bindGreenBtn();
+  }
+})();
+
+// === АВТОПЕРЕМИКАННЯ КАРТОК (СЛАЙД-ШОУ) ===
+(() => {
+  const initSlideshow = () => {
+    const btn = document.getElementById("btn-slideshow");
+    const valEl = document.getElementById("slideshow-val");
+    const nextBtn = document.getElementById("btn-next-card");
+    if (!btn || !nextBtn) {
+      setTimeout(initSlideshow, 200);
+      return;
+    }
+
+    if ((btn as any)._slideBound) return;
+    (btn as any)._slideBound = true;
+
+    const intervals = [0, 1, 2, 5, 10]; // секунди (0 = вимкнено)
+    let idx = 0;
+    let timerId: any = null;
+
+    const triggerAnimatedNext = () => {
+      // Якщо доступні gsap і cardRoot у глобальній або локальній області — анімуємо переворот
+      const w = window as any;
+      if (w.gsap && w.cardRoot && !w.isFlipping) {
+        w.isFlipping = true;
+        const targetScaleY = w.cardRoot.scale.y || 0.72;
+        w.gsap.to(w.cardRoot.scale, {
+          x: 0,
+          duration: 0.16,
+          onComplete: () => {
+            nextBtn.click();
+            w.gsap.to(w.cardRoot.scale, {
+              x: targetScaleY,
+              duration: 0.24,
+              ease: "back.out(1.4)",
+              onComplete: () => {
+                w.isFlipping = false;
+              }
+            });
+          }
+        });
+      } else {
+        nextBtn.click();
+      }
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      idx = (idx + 1) % intervals.length;
+      const sec = intervals[idx];
+
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+
+      if (sec === 0) {
+        if (valEl) valEl.textContent = "";
+        btn.style.boxShadow = "none";
+        btn.style.borderColor = "";
+      } else {
+        if (valEl) valEl.textContent = `${sec}с`;
+        btn.style.boxShadow = "0 0 8px rgba(251, 191, 36, 0.5)";
+        btn.style.borderColor = "#fbbf24";
+        timerId = setInterval(triggerAnimatedNext, sec * 1000);
+      }
+    });
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSlideshow);
+  } else {
+    initSlideshow();
+  }
+})();

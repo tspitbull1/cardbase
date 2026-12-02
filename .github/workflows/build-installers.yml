@@ -1,0 +1,63 @@
+name: Build Cross-Platform Installers (Windows & Linux)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: ubuntu-22.04
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies (Ubuntu)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf wmctrl
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Prepare database resource placeholder (if not committed)
+        shell: bash
+        run: |
+          mkdir -p src-tauri/resources
+          if [ ! -f src-tauri/resources/guppylm_cards.db ]; then
+            echo "Database will be bundled from release asset or local path"
+            touch src-tauri/resources/guppylm_cards.db
+          fi
+
+      - name: Build Tauri App
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'GuppyCard Widget v__VERSION__'
+          releaseBody: 'Кросплатформні інсталятори GuppyCard Widget для Windows (.exe / .msi) та Linux (.deb / .AppImage).'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
