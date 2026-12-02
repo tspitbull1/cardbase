@@ -44,11 +44,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
-      - name: Prepare database resource placeholder (if not committed)
+      - name: Unpack SQLite database resource
         shell: bash
         run: |
           mkdir -p src-tauri/resources
-          if [ ! -f src-tauri/resources/guppylm_cards.db ]; then
+          if [ -f src-tauri/resources/guppylm_cards.db.gz ]; then
+            gunzip -kf src-tauri/resources/guppylm_cards.db.gz
+            ls -lh src-tauri/resources/guppylm_cards.db
+          elif [ ! -f src-tauri/resources/guppylm_cards.db ]; then
             touch src-tauri/resources/guppylm_cards.db
           fi
 
