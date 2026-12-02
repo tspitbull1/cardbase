@@ -253,7 +253,11 @@ fn query_card_by_sql(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Res
 
         let back_path_val = all_meta.get("image_back_path").and_then(|v| v.as_str());
         let back_image_base64 = resolve_card_image("back", back_path_val)
-            .or_else(|| resolve_card_image("bw_era_back", Some("images/backs/bw_era_back.png")));
+            .or_else(|| resolve_card_image("bw_era_back", Some("images/backs/bw_era_back.png")))
+            .or_else(|| {
+                const DEFAULT_BACK_BYTES: &[u8] = include_bytes!("../assets/backs/bw_era_back.png");
+                Some(format!("data:image/png;base64,{}", base64_encode(DEFAULT_BACK_BYTES)))
+            });
 
         Ok(PokemonCard {
             id,
