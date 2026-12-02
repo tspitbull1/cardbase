@@ -79,5 +79,5 @@
 ## 📸 Прев'ю
 
 <p align="center">
-  <img src="docs/card-back-preview.png" alt="GuppyCard Widget" width="240" />
+  <img src="docs/widget-preview.png" alt="GuppyCard Widget" width="420" />
 </p>

@@ -1,3 +1,4 @@
+mod offline_cache;
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -1170,6 +1171,27 @@ mod commands {
     }
 
     #[tauri::command]
+    pub fn get_offline_cache_stats() -> offline_cache::OfflineCacheStats {
+        offline_cache::compute_stats(&get_db_path())
+    }
+    #[tauri::command]
+    pub fn start_offline_download(hd: bool) -> Result<(), String> {
+        offline_cache::start_bulk_download(get_db_path(), hd)
+    }
+    #[tauri::command]
+    pub fn stop_offline_download() {
+        offline_cache::DOWNLOAD_ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    #[tauri::command]
+    pub fn clear_offline_cache() -> Result<(), String> {
+        offline_cache::clear_cache()
+    }
+    #[tauri::command]
+    pub fn get_cached_card_image(card_id: String) -> Option<String> {
+        offline_cache::read_cached_image_data_url(&card_id)
+    }
+
+    #[tauri::command]
     pub fn open_external_url(url: String) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         {
@@ -1222,7 +1244,12 @@ pub fn run() {
             commands::search_cards,
             commands::get_evolution_chain,
             commands::generate_deck,
-            commands::set_window_always_on_top
+            commands::set_window_always_on_top,
+            commands::get_offline_cache_stats,
+            commands::start_offline_download,
+            commands::stop_offline_download,
+            commands::clear_offline_cache,
+            commands::get_cached_card_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
