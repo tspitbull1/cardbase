@@ -152,9 +152,9 @@ async function initGuppyViewer() {
     if (!panel) return;
     const cardBottomY = cardRoot.y + (CARD_H * cardRoot.scale.y) / 2;
     const zoomPct = Number(localStorage.getItem("guppy_trans_zoom") || 100);
-    const zScale = Math.max(1, zoomPct / 100);
+    const zScale = Math.max(0.25, zoomPct / 100);
 
-    const baseWidth = Math.max(340, Math.round(CARD_W * cardRoot.scale.x));
+    const baseWidth = Math.max(zoomPct < 100 ? 120 : 340, Math.round(CARD_W * cardRoot.scale.x));
     const autoWidth = Math.round(baseWidth * (1 + (zScale - 1) * 0.75));
     const scaledWidth = Math.min(window.innerWidth - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
 
@@ -484,7 +484,7 @@ async function initGuppyViewer() {
       const relDate = cleanVal(meta["release_date"] || meta["release_year"]);
       const dateStr = relDate ? `📅 ${relDate}` : "";
 
-      const zoomLevels = [100, 110, 125, 150, 175, 200];
+      const zoomLevels = [25, 50, 75, 100, 110, 125, 150, 175, 200];
       let savedZoom = Number(localStorage.getItem("guppy_trans_zoom") || 100);
       if (!zoomLevels.includes(savedZoom)) savedZoom = 100;
 
@@ -493,7 +493,7 @@ async function initGuppyViewer() {
         <div class="trans-mini-box">💎 ${rarityLabel}</div>
         ${foilStr ? `<div class="trans-mini-box foil-box">${foilStr}</div>` : ""}
         ${dateStr ? `<div class="trans-mini-box">${dateStr}</div>` : ""}
-        <button id="trans-zoom-btn" class="trans-zoom-btn" type="button" title="Змінити розмір шрифту (100% - 200%)">🔍 ${savedZoom}%</button>
+        <button id="trans-zoom-btn" class="trans-zoom-btn" type="button" title="Змінити розмір шрифту (25% - 200%)">🔍 ${savedZoom}%</button>
       </div>`;
 
       transBody.innerHTML = (attacksHtml + bottomHtml + flavorHtml + miniStatsHtml) || `<div class="trans-rule">Немає додаткового опису.</div>`;
@@ -502,7 +502,7 @@ async function initGuppyViewer() {
         const scale = pct / 100;
         const overlay = document.querySelector(".translation-overlay") as HTMLElement | null;
         if (overlay) {
-          overlay.setAttribute("data-scaled", pct > 100 ? "true" : "false");
+          overlay.setAttribute("data-scaled", pct !== 100 ? "true" : "false");
         }
         const rules: Array<[string, number]> = [
           [".trans-title", 11.5],
@@ -938,11 +938,11 @@ async function initGuppyViewer() {
         mZoomBtn.id = "modal-zoom-btn";
         mZoomBtn.type = "button";
         mZoomBtn.className = "modal-zoom-btn";
-        mZoomBtn.title = "Змінити розмір шрифту (100% - 200%)";
+        mZoomBtn.title = "Змінити розмір шрифту (25% - 200%)";
         actionsWrap.insertBefore(mZoomBtn, closeBtn);
       }
 
-      const zoomLevels = [100, 110, 125, 150, 175, 200];
+      const zoomLevels = [25, 50, 75, 100, 110, 125, 150, 175, 200];
       let mZoom = Number(localStorage.getItem("guppy_modal_zoom") || localStorage.getItem("guppy_trans_zoom") || 100);
       if (!zoomLevels.includes(mZoom)) mZoom = 100;
 
@@ -957,8 +957,8 @@ async function initGuppyViewer() {
           const scale = pct / 100;
           const maxW = Math.min(960, (window.screen?.availWidth || 1280) - 40);
           const maxH = Math.min(920, (window.screen?.availHeight || 900) - 40);
-          const newW = pct === 100 ? base.w : Math.min(maxW, Math.max(base.w, Math.round(520 * scale + 40)));
-          const newH = pct === 100 ? base.h : Math.min(maxH, Math.max(base.h, Math.round(base.h * (1 + (scale - 1) * 0.35))));
+          const newW = pct === 100 ? base.w : (pct < 100 ? Math.max(220, Math.round(base.w * scale)) : Math.min(maxW, Math.max(base.w, Math.round(520 * scale + 40))));
+          const newH = pct === 100 ? base.h : (pct < 100 ? Math.max(180, Math.round(base.h * scale)) : Math.min(maxH, Math.max(base.h, Math.round(base.h * (1 + (scale - 1) * 0.35)))));
           await win.setSize(new LogicalSize(newW, newH));
         } catch (err) {
           console.warn("Не вдалося змінити розмір вікна:", err);
@@ -2228,7 +2228,7 @@ initGuppyViewer();
 
     const zoomBtn = document.getElementById("btn-zoom");
     const zoomVal = document.getElementById("zoom-val");
-    const levels = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const levels = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
     let zIdx = 0;
 
     if (zoomBtn) {
@@ -2300,7 +2300,7 @@ initGuppyViewer();
     // Кнопка 🔍 Зум (100% -> 125% -> 150% -> 175% -> 100%)
     const zBtn = document.getElementById("btn-zoom");
     const zVal = document.getElementById("zoom-val");
-    const scales = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const scales = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
     let curScaleIdx = 0;
 
     if (zBtn) {
@@ -2370,7 +2370,7 @@ initGuppyViewer();
     // 2. Зум (100% -> 125% -> 150% -> 175% -> 200% -> 100%)
     const bZoom = document.getElementById("btn-zoom");
     const valZoom = document.getElementById("zoom-val");
-    const zoomSteps = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const zoomSteps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
     let curZIdx = 0;
 
     if (bZoom) {
