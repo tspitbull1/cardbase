@@ -4,6 +4,9 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+    paths-ignore:
+      - 'releases/**'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
@@ -78,3 +81,33 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
+
+  commit-to-code:
+    needs: build-tauri
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download built installers
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+        continue-on-error: true
+
+      - name: Copy .exe and .deb to releases/ folder and push
+        run: |
+          mkdir -p releases
+          find downloaded-artifacts -type f \( -name "*.exe" -o -name "*.deb" \) -exec cp -f {} releases/ \;
+          ls -lh releases/
+          if [ -n "$(ls -A releases/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -f releases/
+            git commit -m "chore: update Windows (.exe) and Linux (.deb) installers in releases/ [skip ci]" || exit 0
+            git pull --rebase origin main
+            git push origin main
+          fi
