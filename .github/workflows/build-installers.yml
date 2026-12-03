@@ -66,7 +66,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'GuppyCard Widget v__VERSION__'
           releaseBody: 'Кросплатформні інсталятори GuppyCard Widget для Windows (.exe / .msi) та Linux (.deb / .AppImage).'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
@@ -110,4 +110,17 @@ jobs:
             git commit -m "chore: update Windows (.exe) and Linux (.deb) installers in releases/ [skip ci]" || exit 0
             git pull --rebase origin main
             git push origin main
+          fi
+
+      - name: Publish files to GitHub Release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          TAG="v${VER}"
+          FILES=$(find downloaded-artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.deb" -o -name "*.AppImage" \))
+          if [ -n "$FILES" ]; then
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "GuppyCard Widget $TAG" --notes "Кросплатформні інсталятори GuppyCard Widget для Windows та Linux."
+            gh release upload "$TAG" $FILES --clobber
           fi
