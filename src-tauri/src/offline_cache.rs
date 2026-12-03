@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
@@ -69,11 +69,18 @@ pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
 }
 
 pub fn read_cached_image_data_url(card_id: &str) -> Option<String> {
-    let safe_id: String = card_id.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
-    if safe_id.is_empty() { return None; }
+    let safe_id: String = card_id
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe_id.is_empty() {
+        return None;
+    }
     let path = get_cache_dir().join(format!("{}.png", safe_id));
     let bytes = fs::read(&path).ok()?;
-    if bytes.is_empty() { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
     Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
 }
 
@@ -82,18 +89,21 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
         return Ok(());
     }
     if let Ok(mut s) = LAST_STATUS.lock() {
-        *s = "Підготовка списку карток...".to_string();
+        *s = "Підготовка списку карток (4 потоки)...".to_string();
     }
 
     tauri::async_runtime::spawn(async move {
         let client = match reqwest::Client::builder()
             .user_agent("GuppyCardWidget/0.1")
+            .pool_max_idle_per_host(8)
             .timeout(std::time::Duration::from_secs(20))
             .build()
         {
             Ok(c) => c,
             Err(e) => {
-                if let Ok(mut s) = LAST_STATUS.lock() { *s = format!("Помилка HTTP: {}", e); }
+                if let Ok(mut s) = LAST_STATUS.lock() {
+                    *s = format!("Помилка HTTP: {}", e);
+                }
                 DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
                 return;
             }
@@ -101,16 +111,24 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
 
         let cards: Vec<(String, String, String)> = match rusqlite::Connection::open(&db_path) {
             Ok(conn) => {
-                let mut stmt = match conn.prepare("SELECT id, COALESCE(set_id,''), COALESCE(card_number,'') FROM cards") {
+                let mut stmt = match conn
+                    .prepare("SELECT id, COALESCE(set_id,''), COALESCE(card_number,'') FROM cards")
+                {
                     Ok(st) => st,
                     Err(e) => {
-                        if let Ok(mut s) = LAST_STATUS.lock() { *s = format!("Помилка БД: {}", e); }
+                        if let Ok(mut s) = LAST_STATUS.lock() {
+                            *s = format!("Помилка БД: {}", e);
+                        }
                         DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
                         return;
                     }
                 };
                 let rows = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
                 });
                 match rows {
                     Ok(r) => r.flatten().collect(),
@@ -118,24 +136,34 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 }
             }
             Err(e) => {
-                if let Ok(mut s) = LAST_STATUS.lock() { *s = format!("Не відкрито БД: {}", e); }
+                if let Ok(mut s) = LAST_STATUS.lock() {
+                    *s = format!("Не відкрито БД: {}", e);
+                }
                 DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
                 return;
             }
         };
 
-        let dir = get_cache_dir();
+        let dir = Arc::new(get_cache_dir());
         let suffix = if hd { "_hires.png" } else { ".png" };
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(4));
 
         for (id, set_id, card_num) in cards {
             if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
-                if let Ok(mut s) = LAST_STATUS.lock() { *s = "Зупинено користувачем".to_string(); }
                 break;
             }
-            let safe_id: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
-            if safe_id.is_empty() { continue; }
+
+            let safe_id: String = id
+                .chars()
+                .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if safe_id.is_empty() {
+                continue;
+            }
             let out_path = dir.join(format!("{}.png", safe_id));
-            if out_path.exists() { continue; }
+            if out_path.exists() {
+                continue;
+            }
 
             let (s_part, n_part) = if !set_id.is_empty() && !card_num.is_empty() {
                 (set_id, card_num)
@@ -145,33 +173,65 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 continue;
             };
 
-            let url = format!("https://images.pokemontcg.io/{}/{}{}", s_part, n_part, suffix);
-            if let Ok(mut s) = LAST_STATUS.lock() { *s = format!("Завантаження: {}", id); }
+            let permit = match Arc::clone(&semaphore).acquire_owned().await {
+                Ok(p) => p,
+                Err(_) => break,
+            };
 
-            match client.get(&url).send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    if let Ok(bytes) = resp.bytes().await {
-                        if bytes.len() > 512 {
-                            let _ = fs::write(&out_path, &bytes);
-                        }
-                    }
+            if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+                drop(permit);
+                break;
+            }
+
+            let client_cl = client.clone();
+            let id_cl = id.clone();
+
+            tauri::async_runtime::spawn(async move {
+                let _permit = permit;
+                if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+                    return;
                 }
-                Ok(resp) if hd && resp.status().as_u16() == 404 => {
-                    let fallback_url = format!("https://images.pokemontcg.io/{}/{}.png", s_part, n_part);
-                    if let Ok(r2) = client.get(&fallback_url).send().await {
-                        if r2.status().is_success() {
-                            if let Ok(bytes) = r2.bytes().await {
-                                if bytes.len() > 512 { let _ = fs::write(&out_path, &bytes); }
+
+                let url = format!("https://images.pokemontcg.io/{}/{}{}", s_part, n_part, suffix);
+                if let Ok(mut s) = LAST_STATUS.lock() {
+                    *s = format!("Завантаження (4x): {}", id_cl);
+                }
+
+                match client_cl.get(&url).send().await {
+                    Ok(resp) if resp.status().is_success() => {
+                        if let Ok(bytes) = resp.bytes().await {
+                            if bytes.len() > 512 {
+                                let _ = fs::write(&out_path, &bytes);
                             }
                         }
                     }
+                    Ok(resp) if hd && resp.status().as_u16() == 404 => {
+                        let fallback_url =
+                            format!("https://images.pokemontcg.io/{}/{}.png", s_part, n_part);
+                        if let Ok(r2) = client_cl.get(&fallback_url).send().await {
+                            if r2.status().is_success() {
+                                if let Ok(bytes) = r2.bytes().await {
+                                    if bytes.len() > 512 {
+                                        let _ = fs::write(&out_path, &bytes);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
+            });
         }
-        DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
+
+        let _ = semaphore.acquire_many(4).await;
+
+        let was_stopped = !DOWNLOAD_ACTIVE.swap(false, Ordering::SeqCst);
         if let Ok(mut s) = LAST_STATUS.lock() {
-            if !s.contains("Зупинено") { *s = "Завершено!".to_string(); }
+            *s = if was_stopped {
+                "Зупинено користувачем".to_string()
+            } else {
+                "Завершено!".to_string()
+            };
         }
     });
     Ok(())
@@ -185,6 +245,8 @@ pub fn clear_cache() -> Result<(), String> {
             let _ = fs::remove_file(entry.path());
         }
     }
-    if let Ok(mut s) = LAST_STATUS.lock() { *s = "Кеш очищено".to_string(); }
+    if let Ok(mut s) = LAST_STATUS.lock() {
+        *s = "Кеш очищено".to_string();
+    }
     Ok(())
 }
