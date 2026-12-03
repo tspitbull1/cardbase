@@ -119,8 +119,8 @@ jobs:
         run: |
           VER=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
           TAG="v${VER}"
-          FILES=$(find downloaded-artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.deb" -o -name "*.AppImage" \))
-          if [ -n "$FILES" ]; then
-            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "GuppyCard Widget $TAG" --notes "Кросплатформні інсталятори GuppyCard Widget для Windows та Linux."
-            gh release upload "$TAG" $FILES --clobber
-          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "GuppyCard Widget $TAG" --notes "Кросплатформні інсталятори GuppyCard Widget для Windows та Linux."
+          find downloaded-artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.deb" -o -name "*.AppImage" \) | while IFS= read -r file; do
+            echo "Uploading: $file"
+            gh release upload "$TAG" "$file" --clobber
+          done
