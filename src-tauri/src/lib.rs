@@ -817,6 +817,7 @@ mod commands {
         };
 
         #[derive(Clone)]
+        #[allow(dead_code)]
         struct RawCandidate {
             id: String,
             name_uk: String,
