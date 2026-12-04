@@ -174,7 +174,8 @@ fn fetch_nbu_rates(client: &reqwest::blocking::Client) -> Option<(f64, f64)> {
         .get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json")
         .send()
         .ok()?;
-    let rates: Vec<NbuRate> = resp.json().ok()?;
+    let body = resp.text().ok()?;
+    let rates: Vec<NbuRate> = serde_json::from_str(&body).ok()?;
 
     let mut usd = None;
     let mut eur = None;
@@ -200,7 +201,8 @@ fn update_sets_prices_batch(
         let Ok(resp) = client.get(&url).send() else {
             continue;
         };
-        let Ok(parsed) = resp.json::<TcgDexSetResponse>() else {
+        let Ok(body) = resp.text() else { continue; };
+        let Ok(parsed) = serde_json::from_str::<TcgDexSetResponse>(&body) else {
             continue;
         };
         let Some(cards) = parsed.cards else {
