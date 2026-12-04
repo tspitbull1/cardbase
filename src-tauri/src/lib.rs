@@ -1,3 +1,4 @@
+mod pricing;
 mod offline_cache;
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
 use serde::{Deserialize, Serialize};
@@ -1234,6 +1235,7 @@ mod commands {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    pricing::spawn_background_price_sync(get_db_path());
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::get_random_card,
