@@ -83,7 +83,7 @@ function toPokemonCard(row: any, favs: Set<string>) {
     attacks_json: row.attacks_json ?? null,
     rules_summary: row.rules_summary ?? null,
     image_base64: resolveCardImageUrl(row.id),
-    back_image_base64: "./card_back.png",
+    back_image_base64: new URL("card_back.webp", document.baseURI).href,
     all_meta: meta,
   };
 }
