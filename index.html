@@ -184,6 +184,25 @@
       left: calc(50% + 2.5px) !important;
     }
   </style>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0d1117" />
+  <style>
+    @media all and (min-width: 600px) {
+      body:not(.tauri-app) {
+        background: radial-gradient(circle at center, #161b22 0%, #090c10 100%) !important;
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        min-height: 100vh !important;
+        margin: 0 !important;
+      }
+    }
+  </style>
+  <script>
+    if ('serviceWorker' in navigator && !window.__TAURI_INTERNALS__) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+  </script>
 </head>
   <body>
     <button type="button" id="green-bar-toggle" title="Сховати / Показати панель">
