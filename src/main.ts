@@ -1,8 +1,7 @@
 (window as any).currentCardZoom = 1.0;
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import gsap from "gsap";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow, invoke } from "./tauriBridge";
 
 interface SearchItem {
   id: string;
