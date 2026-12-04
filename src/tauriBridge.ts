@@ -421,6 +421,9 @@ export function getCurrentWindow() {
   return {
     startResizeDragging: async () => {},
     startDragging: async () => {},
+    setSize: async (_size?: any) => {
+      setTimeout(() => (window as any).resetToCenter?.(), 0);
+    },
     setAlwaysOnTop: async (_pinned?: boolean) => {},
     minimize: async () => {},
     isMaximized: async () => Boolean(document.fullscreenElement),
@@ -438,4 +441,14 @@ export function getCurrentWindow() {
       window.close();
     },
   };
+}
+
+
+export class LogicalSize {
+  width: number;
+  height: number;
+  constructor(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+  }
 }
