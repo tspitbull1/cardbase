@@ -250,6 +250,7 @@ export function getCurrentWindow() {
   return {
     startResizeDragging: async () => {},
     startDragging: async () => {},
+    setAlwaysOnTop: async (_pinned?: boolean) => {},
     minimize: async () => {},
     isMaximized: async () => Boolean(document.fullscreenElement),
     maximize: async () => {
