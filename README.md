@@ -69,7 +69,7 @@
 
 ## 🛠️ Локальна збірка
 
-    git clone [https://github.com/tspitbull1/cardbase.git](https://github.com/tspitbull1/cardbase.git)
+    git clone https://github.com/tspitbull1/cardbase.git
     cd cardbase && npm install
     gunzip -kf src-tauri/resources/guppylm_cards.db.gz
     npm run tauri dev
