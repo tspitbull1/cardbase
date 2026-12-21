@@ -90,6 +90,89 @@ pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
     }
 }
 
+pub fn build_tcgdex_image_candidates(set_code: &str, card_num: &str) -> Vec<String> {
+    let raw_set = set_code.trim().to_lowercase();
+    let raw_num = card_num.split('/').next().unwrap_or("").trim();
+    if raw_set.is_empty() || raw_num.is_empty() {
+        return Vec::new();
+    }
+
+    let mut set_pairs: Vec<(&'static str, String)> = Vec::new();
+    if raw_set == "rsv10pt5" {
+        set_pairs.push(("sv", "sv10.5w".to_string()));
+        set_pairs.push(("sv", "sv10.5b".to_string()));
+    } else if raw_set == "zsv10pt5" {
+        set_pairs.push(("sv", "sv10.5b".to_string()));
+        set_pairs.push(("sv", "sv10.5w".to_string()));
+    } else if let Some(rest) = raw_set.strip_prefix("me") {
+        let normalized = rest.replace("pt", ".");
+        let first_part = normalized.split('.').next().unwrap_or("");
+        if first_part.len() == 1 && first_part.chars().all(|c| c.is_ascii_digit()) {
+            set_pairs.push(("me", format!("me0{}", normalized)));
+        }
+        set_pairs.push(("me", format!("me{}", normalized)));
+    } else if let Some(rest) = raw_set.strip_prefix("sv") {
+        let normalized = rest.replace("pt", ".");
+        let first_part = normalized.split('.').next().unwrap_or("");
+        if first_part.len() == 1 && first_part.chars().all(|c| c.is_ascii_digit()) {
+            set_pairs.push(("sv", format!("sv0{}", normalized)));
+        }
+        set_pairs.push(("sv", format!("sv{}", normalized)));
+    } else {
+        let prefixes: &[(&str, &str)] = &[
+            ("swsh", "swsh"),
+            ("hgss", "hgss"),
+            ("ecard", "ecard"),
+            ("base", "base"),
+            ("gym", "gym"),
+            ("neo", "neo"),
+            ("sm", "sm"),
+            ("xy", "xy"),
+            ("bw", "bw"),
+            ("pl", "pl"),
+            ("dp", "dp"),
+            ("ex", "ex"),
+        ];
+        let normalized = raw_set.replace("pt", ".");
+        for (pref, serie) in prefixes {
+            if raw_set.starts_with(pref) {
+                set_pairs.push((serie, normalized.clone()));
+                break;
+            }
+        }
+    }
+
+    let mut num_variants: Vec<String> = Vec::new();
+    if raw_num.chars().all(|c| c.is_ascii_digit()) && raw_num.len() < 3 {
+        num_variants.push(format!("{:0>3}", raw_num));
+    }
+    num_variants.push(raw_num.to_string());
+
+    let mut urls = Vec::new();
+    for (serie, t_set) in &set_pairs {
+        for num in &num_variants {
+            let u = format!(
+                "https://assets.tcgdex.net/en/{}/{}/{}/high.webp",
+                serie, t_set, num
+            );
+            if !urls.contains(&u) {
+                urls.push(u);
+            }
+        }
+    }
+    urls
+}
+
+pub fn detect_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        "image/jpeg"
+    } else {
+        "image/png"
+    }
+}
+
 pub fn read_cached_image_data_url(card_id: &str) -> Option<String> {
     let safe_id: String = card_id
         .chars()
@@ -98,12 +181,15 @@ pub fn read_cached_image_data_url(card_id: &str) -> Option<String> {
     if safe_id.is_empty() {
         return None;
     }
-    let path = get_cache_dir().join(format!("{}.png", safe_id));
-    let bytes = fs::read(&path).ok()?;
+    let dir = get_cache_dir();
+    let bytes = fs::read(dir.join(format!("{}.png", safe_id)))
+        .or_else(|_| fs::read(dir.join(format!("{}.webp", safe_id))))
+        .ok()?;
     if bytes.is_empty() {
         return None;
     }
-    Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
+    let mime = detect_image_mime(&bytes);
+    Some(format!("data:{};base64,{}", mime, STANDARD.encode(&bytes)))
 }
 
 pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
@@ -211,33 +297,36 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                     return;
                 }
 
-                let url = format!("https://images.pokemontcg.io/{}/{}{}", s_part, n_part, suffix);
+                let mut candidates = vec![format!(
+                    "https://images.pokemontcg.io/{}/{}{}",
+                    s_part, n_part, suffix
+                )];
+                if hd {
+                    candidates.push(format!(
+                        "https://images.pokemontcg.io/{}/{}.png",
+                        s_part, n_part
+                    ));
+                }
+                candidates.extend(build_tcgdex_image_candidates(&s_part, &n_part));
+
                 if let Ok(mut s) = LAST_STATUS.lock() {
                     *s = format!("Завантаження (4x): {}", id_cl);
                 }
 
-                match client_cl.get(&url).send().await {
-                    Ok(resp) if resp.status().is_success() => {
-                        if let Ok(bytes) = resp.bytes().await {
-                            if bytes.len() > 512 {
-                                let _ = fs::write(&out_path, &bytes);
-                            }
-                        }
+                for url in candidates {
+                    if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+                        break;
                     }
-                    Ok(resp) if hd && resp.status().as_u16() == 404 => {
-                        let fallback_url =
-                            format!("https://images.pokemontcg.io/{}/{}.png", s_part, n_part);
-                        if let Ok(r2) = client_cl.get(&fallback_url).send().await {
-                            if r2.status().is_success() {
-                                if let Ok(bytes) = r2.bytes().await {
-                                    if bytes.len() > 512 {
-                                        let _ = fs::write(&out_path, &bytes);
-                                    }
+                    if let Ok(resp) = client_cl.get(&url).send().await {
+                        if resp.status().is_success() {
+                            if let Ok(bytes) = resp.bytes().await {
+                                if bytes.len() > 512 {
+                                    let _ = fs::write(&out_path, &bytes);
+                                    break;
                                 }
                             }
                         }
                     }
-                    _ => {}
                 }
             });
         }

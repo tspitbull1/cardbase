@@ -2,6 +2,29 @@
 
 Усі помітні зміни в **GuppyCard Widget (cardbase)** задокументовано у цьому файлі.
 
+## [0.1.0 — Performance & Build Optimization] — 2026-12-21
+
+### Прискорення Web/PWA та зменшення трафіку
+- **Стиснутий веб-каталог (`public/cards_web.json.gz`)**: зменшено з `45.17 МБ` до **`4.65 МБ`** (−90%). У `src/tauriBridge.ts` додано розпакування через `DecompressionStream('gzip')`, кешування каталогу в **IndexedDB** (`guppycard-catalog`) для миттєвого повторного старту та неблокуюче оновлення курсу НБУ.
+- **Service Worker (`guppycard-pwa-v3`)**: додано стратегію cache-first для версіонованого `cards_web.json.gz?v=...` і stale-while-revalidate для зображень обох CDN.
+- **Фолбек зображень на TCGdex CDN/API**: у `src/main.ts` (`loadTexture`) додано багаторівневий фолбек `images.pokemontcg.io (_hires.png → .png)` → `assets.tcgdex.net (.../high.webp)` → `api.tcgdex.net` для новітніх сетів 2025–2026 рр.
+
+### Прискорення Desktop (Rust + Tauri v2) та безпека
+- **Кероване з'єднання SQLite (`DbState`)**: усі IPC-команди повторно використовують одне відкрите з'єднання через `Mutex<Option<Connection>>` у Tauri state замість повторного відкриття БД на кожен клік.
+- **Явний перелік колонок (`CARD_SELECT_COLS`)**: замінено всі `SELECT * FROM cards` на явну вибірку 53 робочих колонок.
+- **Схуднення схеми SQLite**: видалено 7 дубльованих/порожніх колонок (`name_ua`, `flavor_text_ua`, `layout_json`, `image_raw`, `image_raw_path`, `image_clean_path`, `image_back_path`), виконано `VACUUM`: `guppylm_cards.db` **73.38 → 68.46 МБ**, `.db.gz` **8.10 → 7.84 МБ**.
+- **TCGdex-фолбек у завантажувачі офлайн-кешу (`offline_cache.rs`)** + автовизначення MIME (`WebP`/`JPEG`/`PNG`) за сигнатурою байтів.
+- **Content Security Policy (`tauri.conf.json`)**: замінено `csp: null` на явну політику безпеки; перенесено реєстрацію Service Worker з `index.html` у `src/main.ts`.
+- Додано ще 2 модульні тести Rust (`cargo test`: **6/6 PASS**).
+
+### CI/CD та спільнота GitHub
+- Додано **`Swatinem/rust-cache@v2`** у `build-installers.yml` для прискорення збірок Windows/Linux.
+- Оновлено GitHub Actions до версій без попереджень про Node.js 20 (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`).
+- Очищено історію Git від архівних бінарників `releases/` (`~600 МБ → ~35 МБ`).
+- Увімкнено **GitHub Discussions**, додано `CONTRIBUTING.md` та шаблони Issue (`.github/ISSUE_TEMPLATE/`).
+
+---
+
 ## [0.1.0] — 2026-12-21 (Повний аудит Web, Desktop, SQLite DB, іконок та CI)
 
 ### Виправлено — Десктоп (Linux та Windows / Rust + Tauri v2)

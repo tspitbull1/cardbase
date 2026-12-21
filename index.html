@@ -8,11 +8,6 @@
     <link rel="icon" type="image/png" href="./icon-512.png" />
     <link rel="manifest" href="./manifest.json" />
     <meta name="theme-color" content="#0d1117" />
-    <script>
-      if ('serviceWorker' in navigator && !window.__TAURI_INTERNALS__) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-      }
-    </script>
   </head>
   <body>
     <!-- Зони ресайзу вікна (лише для Tauri) -->

@@ -89,16 +89,17 @@
 
 ## 🏗️ Стек технологій та оптимізація
 
-- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний CSS (`#hud-shell`, 360px+), PWA Service Worker (`guppycard-pwa-v2`).
-- **Desktop Backend:** Tauri v2, Rust (edition 2024), `rusqlite` (bundled SQLite + WAL + `busy_timeout` + 10 індексів), `reqwest` (rustls), `tokio`.
-- **CI/CD:** GitHub Actions — автодеплой Web/PWA на GitHub Pages, кросплатформна збірка Windows (`.exe`, `.msi`) та Linux (`.deb`, `.rpm`, `.AppImage`) + запуск `cargo test`.
+- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний CSS (`#hud-shell`, 360px+), стиснутий веб-каталог (`cards_web.json.gz` + `DecompressionStream` + IndexedDB), PWA Service Worker (`guppycard-pwa-v3`), фолбек зображень **Pokémon TCG CDN → TCGdex CDN/API**.
+- **Desktop Backend:** Tauri v2 (із посиленим CSP), Rust (edition 2024), `rusqlite` (кероване з'єднання `DbState` + WAL + `busy_timeout` + 10 індексів + явні колонки без `SELECT *`), `reqwest` (rustls), `tokio`.
+- **CI/CD:** GitHub Actions (v7/v6/v5 + `Swatinem/rust-cache@v2`) — автодеплой Web/PWA на GitHub Pages, кросплатформна збірка Windows (`.exe`, `.msi`) та Linux (`.deb`, `.rpm`, `.AppImage`) + запуск `cargo test`.
+- **Спільнота:** обговорення й Q&A у [GitHub Discussions](https://github.com/tspitbull1/cardbase/discussions), правила участі у [CONTRIBUTING.md](CONTRIBUTING.md).
 
-| Ресурс | Розмір (після аудиту) |
+| Ресурс | Розмір (після повної оптимізації) |
 | :--- | ---: |
-| `guppylm_cards.db` (розпакована SQLite) | **73.38 МБ** *(було 105.19 МБ)* |
-| `guppylm_cards.db.gz` (у репозиторії) | **8.10 МБ** *(було 10.06 МБ)* |
-| `public/cards_web.json` (20 635 карток + `tcgdex_pricing`) | **45.17 МБ** *(було 48.37 МБ)* |
-| Сорочка картки (`card_back.webp`) | **60 КБ** *(було 900 КБ PNG)* |
+| `guppylm_cards.db` (розпакована SQLite, 53 колонки) | **68.46 МБ** *(було 105.19 МБ, −35%)* |
+| `guppylm_cards.db.gz` (у репозиторії) | **7.84 МБ** *(було 10.06 МБ, −22%)* |
+| `public/cards_web.json.gz` (20 635 карток + `tcgdex_pricing`) | **4.65 МБ** *(було 48.37 МБ JSON, −90%)* |
+| Сорочка картки (`card_back.webp`) | **60 КБ** *(було 900 КБ PNG, −93%)* |
 
 ---
 
