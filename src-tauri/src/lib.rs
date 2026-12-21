@@ -1,64 +1,226 @@
-mod pricing;
 mod offline_cache;
+mod pricing;
+
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+use tauri::Manager;
 
-fn get_db_path() -> std::path::PathBuf {
-    // 1. Локальний шлях розробника (Ubuntu)
-    let dev_path = std::path::PathBuf::from("/home/bromidze/pokemon_pipeline/db/guppylm_cards.db");
-    if dev_path.exists() {
-        return dev_path;
+static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
+static DEFAULT_BACK_DATA_URL: OnceLock<String> = OnceLock::new();
+
+const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '% gx' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '% v' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' \
+    OR LOWER(COALESCE(name_en, '')) LIKE 'radiant %' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%prism star%' \
+    OR COALESCE(name_en, '') LIKE '%◇%' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%v-union%' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '%lv.x%' \
+    OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
+    OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
+    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'legend', 'ace spec', 'prism star') \
+    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Легенда (LEGEND)', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%')";
+
+const SUPPORTER_SQL: &str = "(LOWER(COALESCE(card_subtype_en, '')) LIKE '%supporter%' \
+    OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%підтримк%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%supporter%' \
+    OR COALESCE(rules_summary, '') LIKE '%підтримк%' \
+    OR COALESCE(rules_summary, '') LIKE '%Підтримк%' \
+    OR COALESCE(rules_summary, '') LIKE '%лише 1 карт%' \
+    OR COALESCE(rules_summary, '') LIKE '%лише одну карт%')";
+
+const STADIUM_SQL: &str = "(LOWER(COALESCE(card_subtype_en, '')) LIKE '%stadium%' \
+    OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%стадіон%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%stadium%' \
+    OR COALESCE(rules_summary, '') LIKE '%стадіон%' \
+    OR COALESCE(rules_summary, '') LIKE '%Стадіон%')";
+
+const ABILITY_SQL: &str = "(COALESCE(rules_summary, '') LIKE '%Здатність:%' \
+    OR COALESCE(rules_summary, '') LIKE '%здатність:%' \
+    OR COALESCE(rules_summary, '') LIKE '%Здібність:%' \
+    OR COALESCE(rules_summary, '') LIKE '%здібність:%' \
+    OR COALESCE(rules_summary, '') LIKE '%Здатність Покемона:%' \
+    OR COALESCE(rules_summary, '') LIKE '%Поке-сила:%' \
+    OR COALESCE(rules_summary, '') LIKE '%Поке-здібність:%' \
+    OR COALESCE(rules_summary, '') LIKE '%Поке-тіло:%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%ability:%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%poké-power%' \
+    OR LOWER(COALESCE(rules_summary, '')) LIKE '%poké-body%')";
+
+fn fallback_user_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("com.guppylm.widget")
     }
-
-    // Визначаємо системну папку даних користувача (AppData на Windows / .local/share на Linux)
-    let user_data_dir = {
-        #[cfg(target_os = "windows")]
-        {
-            std::env::var("APPDATA")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::env::temp_dir())
-                .join("com.guppylm.widget")
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            std::env::var("HOME")
-                .map(|h| std::path::PathBuf::from(h).join(".local/share/com.guppylm.widget"))
-                .unwrap_or_else(|_| std::env::temp_dir().join("com.guppylm.widget"))
-        }
-    };
-
-    let user_db = user_data_dir.join("guppylm_cards.db");
-    if user_db.exists() {
-        return user_db;
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var("HOME")
+            .map(|h| PathBuf::from(h).join(".local/share/com.guppylm.widget"))
+            .unwrap_or_else(|_| std::env::temp_dir().join("com.guppylm.widget"))
     }
+}
 
-    // 2. Шукаємо вбудовану базу в ресурсах інсталятора поруч з виконуваним файлом
+fn find_bundled_db(resource_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(res_dir) = resource_dir {
+        candidates.push(res_dir.join("resources").join("guppylm_cards.db"));
+        candidates.push(res_dir.join("guppylm_cards.db"));
+    }
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {
-            let candidates = [
-                exe_dir.join("resources").join("guppylm_cards.db"),
-                exe_dir.join("guppylm_cards.db"),
-                exe_dir.join("../lib/guppy-widget/resources/guppylm_cards.db"),
-                exe_dir.join("../share/guppy-widget/resources/guppylm_cards.db"),
-            ];
-            for res_db in candidates {
-                if res_db.exists() {
-                    // Копіюємо в user_data_dir, щоб база була відкрита для запису (Обране ⭐) навіть з Program Files
-                    if fs::create_dir_all(&user_data_dir).is_ok() {
-                        if fs::copy(&res_db, &user_db).is_ok() {
-                            return user_db;
-                        }
-                    }
-                    return res_db;
-                }
-            }
+            candidates.push(exe_dir.join("resources").join("guppylm_cards.db"));
+            candidates.push(exe_dir.join("guppylm_cards.db"));
+            candidates.push(exe_dir.join("../lib/GuppyCard Widget/resources/guppylm_cards.db"));
+            candidates.push(exe_dir.join("../lib/guppy-widget/resources/guppylm_cards.db"));
+            candidates.push(exe_dir.join("../share/GuppyCard Widget/resources/guppylm_cards.db"));
         }
     }
+    candidates.push(PathBuf::from("src-tauri/resources/guppylm_cards.db"));
+    candidates.push(PathBuf::from("resources/guppylm_cards.db"));
 
-    dev_path
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn read_existing_favorites(db_path: &Path) -> Vec<String> {
+    let Ok(conn) = Connection::open(db_path) else {
+        return Vec::new();
+    };
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    let Ok(mut stmt) = conn.prepare("SELECT id FROM cards WHERE COALESCE(is_favorite, 0) = 1") else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
+        return Vec::new();
+    };
+    rows.flatten().collect()
+}
+
+fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
+    if fav_ids.is_empty() {
+        return;
+    }
+    let Ok(conn) = Connection::open(db_path) else {
+        return;
+    };
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    ensure_favorite_column(&conn);
+    if conn.execute_batch("BEGIN IMMEDIATE;").is_ok() {
+        if let Ok(mut stmt) = conn.prepare("UPDATE cards SET is_favorite = 1 WHERE id = ?1") {
+            for id in fav_ids {
+                let _ = stmt.execute([id]);
+            }
+        }
+        let _ = conn.execute_batch("COMMIT;");
+    }
+}
+
+fn configure_db_once(db_path: &Path) {
+    if let Ok(conn) = Connection::open(db_path) {
+        let _ = conn.busy_timeout(Duration::from_secs(5));
+        let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
+        ensure_favorite_column(&conn);
+    }
+}
+
+fn init_db_path(app: &tauri::App) -> PathBuf {
+    if let Some(p) = DB_PATH.get() {
+        return p.clone();
+    }
+
+    let resolved = (|| {
+        if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
+            let p = PathBuf::from(env_path.trim());
+            if !p.as_os_str().is_empty() && p.is_file() {
+                return p;
+            }
+        }
+
+        let user_data_dir = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| fallback_user_data_dir());
+        let user_db = user_data_dir.join("guppylm_cards.db");
+        let stamp_file = user_data_dir.join(".guppy_db_stamp");
+        let res_dir = app.path().resource_dir().ok();
+        let bundled_db = find_bundled_db(res_dir.as_deref());
+
+        if let Some(ref bdb) = bundled_db {
+            let stamp = fs::metadata(bdb)
+                .map(|m| format!("{}-{}", m.len(), env!("CARGO_PKG_VERSION")))
+                .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+
+            if !user_db.exists() {
+                if fs::create_dir_all(&user_data_dir).is_ok() && fs::copy(bdb, &user_db).is_ok() {
+                    let _ = fs::write(&stamp_file, &stamp);
+                    return user_db;
+                }
+                return bdb.clone();
+            }
+
+            let cur_stamp = fs::read_to_string(&stamp_file).unwrap_or_default();
+            if cur_stamp.trim() != stamp {
+                let favs = read_existing_favorites(&user_db);
+                if fs::copy(bdb, &user_db).is_ok() {
+                    restore_favorites(&user_db, &favs);
+                    let _ = fs::write(&stamp_file, &stamp);
+                }
+            }
+            return user_db;
+        }
+
+        if user_db.exists() {
+            return user_db;
+        }
+        user_db
+    })();
+
+    configure_db_once(&resolved);
+    let _ = DB_PATH.set(resolved.clone());
+    resolved
+}
+
+fn get_db_path() -> PathBuf {
+    if let Some(p) = DB_PATH.get() {
+        return p.clone();
+    }
+    if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
+        let p = PathBuf::from(env_path.trim());
+        if !p.as_os_str().is_empty() && p.is_file() {
+            return p;
+        }
+    }
+    let user_db = fallback_user_data_dir().join("guppylm_cards.db");
+    if user_db.is_file() {
+        return user_db;
+    }
+    find_bundled_db(None).unwrap_or(user_db)
+}
+
+fn open_db_at(path: &Path) -> Result<Connection, String> {
+    let conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.busy_timeout(Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+fn open_db() -> Result<Connection, String> {
+    open_db_at(&get_db_path())
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -104,7 +266,7 @@ pub struct CardFilter {
     #[serde(default)]
     pub reg_marks: Vec<String>,
     pub only_favorites: bool,
-    pub sort_by: Option<String>,   // rarity_asc, rarity_desc, price_asc, price_desc, num_asc, num_desc
+    pub sort_by: Option<String>, // rarity_asc, rarity_desc, price_asc, price_desc, num_asc, num_desc
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -125,6 +287,39 @@ pub struct FilterOptions {
     pub min_ym: String,
     pub max_ym: String,
     pub favorites_count: i64,
+}
+
+#[derive(Deserialize, Default)]
+pub struct DeckGenRequest {
+    pub mode_id: String,
+    pub element: Option<String>,
+    pub year_from: Option<i32>,
+    pub year_to: Option<i32>,
+    pub archetype: Option<String>,
+    pub prefer_favorites: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct DeckEntry {
+    pub card_id: String,
+    pub count: usize,
+    pub name_uk: String,
+    pub name_en: String,
+    pub category: String, // "pokemon" | "trainer" | "energy"
+    pub subtype: String,
+    pub element: String,
+    pub set_info: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct GeneratedDeckResult {
+    pub mode_id: String,
+    pub total_cards: usize,
+    pub pokemon_count: usize,
+    pub trainer_count: usize,
+    pub energy_count: usize,
+    pub chosen_element: String,
+    pub entries: Vec<DeckEntry>,
 }
 
 fn ensure_favorite_column(conn: &Connection) {
@@ -158,60 +353,68 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+fn default_back_data_url() -> String {
+    DEFAULT_BACK_DATA_URL
+        .get_or_init(|| {
+            const DEFAULT_BACK_BYTES: &[u8] = include_bytes!("../assets/backs/card_back.webp");
+            format!("data:image/webp;base64,{}", base64_encode(DEFAULT_BACK_BYTES))
+        })
+        .clone()
+}
+
 fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
-    let base = "/home/bromidze/pokemon_pipeline";
-    let mut candidates = Vec::new();
-
     if let Some(r) = raw_val {
-        let clean = r.trim().trim_start_matches("/");
-        if !clean.is_empty() && clean != "None" && clean != "null" {
-            if clean.starts_with("data:image") || clean.starts_with("http") {
-                return Some(clean.to_string());
-            }
-            candidates.push(clean.to_string());
-            candidates.push(format!("{}/{}", base, clean));
-            candidates.push(format!("{}/images/{}", base, clean));
-            candidates.push(format!("{}/images/raw/{}", base, clean));
-            candidates.push(format!("{}/images/clean/{}", base, clean));
+        let clean = r.trim();
+        if clean.starts_with("data:image") || clean.starts_with("http://") || clean.starts_with("https://") {
+            return Some(clean.to_string());
         }
     }
 
-    candidates.push(format!("{}/images/raw/{}.png", base, card_id));
-    candidates.push(format!("{}/images/clean/{}.png", base, card_id));
-    candidates.push(format!("{}/images/translated/batch_v2/{}.png", base, card_id));
-    candidates.push(format!("{}/images/{}.png", base, card_id));
-    candidates.push(format!("{}/images/raw/{}.jpg", base, card_id));
-
-    for path_str in candidates {
-        let p = Path::new(&path_str);
-        if p.is_file() {
-            if let Ok(bytes) = fs::read(p) {
-                let mime = if path_str.ends_with(".jpg") || path_str.ends_with(".jpeg") {
-                    "image/jpeg"
-                } else if path_str.ends_with(".webp") {
-                    "image/webp"
-                } else {
-                    "image/png"
-                };
-                return Some(format!("data:{};base64,{}", mime, base64_encode(&bytes)));
+    if let Ok(img_dir) = std::env::var("GUPPY_IMAGES_DIR") {
+        let base = Path::new(img_dir.trim());
+        if base.is_dir() {
+            for ext in ["png", "webp", "jpg", "jpeg"] {
+                let p = base.join(format!("{}.{}", card_id, ext));
+                if p.is_file() {
+                    if let Ok(bytes) = fs::read(&p) {
+                        let mime = match ext {
+                            "jpg" | "jpeg" => "image/jpeg",
+                            "webp" => "image/webp",
+                            _ => "image/png",
+                        };
+                        return Some(format!("data:{};base64,{}", mime, base64_encode(&bytes)));
+                    }
+                }
             }
         }
     }
 
-    // Кросплатформний CDN-фолбек для Windows/нових інсталяцій без локального архіву PNG:
-    // Формат card_id зазвичай "sv3pt5-151" або "base1-4" -> https://images.pokemontcg.io/sv3pt5/151_hires.png
+    if let Some(cached) = offline_cache::read_cached_image_data_url(card_id) {
+        return Some(cached);
+    }
+
     if let Some((set_code, card_num)) = card_id.rsplit_once('-') {
-        if !set_code.is_empty() && !card_num.is_empty() {
-            return Some(format!("https://images.pokemontcg.io/{}/{}_hires.png", set_code, card_num));
+        let clean_num = card_num.split('/').next().unwrap_or("").trim();
+        if !set_code.is_empty() && !clean_num.is_empty() {
+            return Some(format!(
+                "https://images.pokemontcg.io/{}/{}_hires.png",
+                set_code, clean_num
+            ));
         }
     }
 
     None
 }
 
-fn query_card_by_sql(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Result<PokemonCard, String> {
+fn query_card_by_sql(
+    conn: &Connection,
+    sql: &str,
+    params: Vec<SqlValue>,
+) -> Result<PokemonCard, String> {
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-    let mut rows = stmt.query(params_from_iter(params)).map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(params_from_iter(params))
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().map_err(|e| e.to_string())? {
         let mut all_meta = HashMap::new();
@@ -219,14 +422,35 @@ fn query_card_by_sql(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Res
         let column_count = row.as_ref().column_count();
 
         for i in 0..column_count {
-            let col_name = row.as_ref().column_name(i).map_err(|e| e.to_string())?.to_string();
+            let col_name = row
+                .as_ref()
+                .column_name(i)
+                .map_err(|e| e.to_string())?
+                .to_string();
             let val_ref = row.get_ref(i).map_err(|e| e.to_string())?;
+            let is_heavy_unused = matches!(
+                col_name.as_str(),
+                "layout_json"
+                    | "image_raw"
+                    | "image_raw_path"
+                    | "image_clean_path"
+                    | "image_back_path"
+            );
+
             let json_val = match val_ref {
-                rusqlite::types::ValueRef::Null => serde_json::Value::Null,
+                rusqlite::types::ValueRef::Null => {
+                    if is_heavy_unused {
+                        continue;
+                    }
+                    serde_json::Value::Null
+                }
                 rusqlite::types::ValueRef::Integer(v) => serde_json::Value::from(v),
                 rusqlite::types::ValueRef::Real(v) => serde_json::Value::from(v),
                 rusqlite::types::ValueRef::Text(v) => {
                     let s = String::from_utf8_lossy(v).to_string();
+                    if is_heavy_unused && s.trim().is_empty() {
+                        continue;
+                    }
                     serde_json::Value::String(s)
                 }
                 rusqlite::types::ValueRef::Blob(v) => {
@@ -240,26 +464,37 @@ fn query_card_by_sql(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Res
             all_meta.insert(col_name, json_val);
         }
 
-        let id = all_meta.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let name_en = all_meta.get("name_en").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let name_uk = all_meta.get("name_uk").or_else(|| all_meta.get("name_ua")).and_then(|v| v.as_str()).map(|s| s.to_string());
-        let attacks_json = all_meta.get("attacks_json").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let rules_summary = all_meta.get("rules_summary").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let id = all_meta
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let name_en = all_meta
+            .get("name_en")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let name_uk = all_meta
+            .get("name_uk")
+            .or_else(|| all_meta.get("name_ua"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let attacks_json = all_meta
+            .get("attacks_json")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let rules_summary = all_meta
+            .get("rules_summary")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
 
-        let raw_img_val = all_meta.get("image_raw")
+        let raw_img_val = all_meta
+            .get("image_raw")
             .or_else(|| all_meta.get("image_raw_path"))
             .or_else(|| all_meta.get("image_clean_path"))
             .and_then(|v| v.as_str());
 
         let image_base64 = blob_img.or_else(|| resolve_card_image(&id, raw_img_val));
-
-        let back_path_val = all_meta.get("image_back_path").and_then(|v| v.as_str());
-        let back_image_base64 = resolve_card_image("back", back_path_val)
-            .or_else(|| resolve_card_image("bw_era_back", Some("images/backs/bw_era_back.png")))
-            .or_else(|| {
-                const DEFAULT_BACK_BYTES: &[u8] = include_bytes!("../assets/backs/bw_era_back.png");
-                Some(format!("data:image/png;base64,{}", base64_encode(DEFAULT_BACK_BYTES)))
-            });
+        let back_image_base64 = Some(default_back_data_url());
 
         Ok(PokemonCard {
             id,
@@ -287,7 +522,9 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
     if let Some(ref df) = filter.date_from {
         let clean = df.trim();
         if !clean.is_empty() {
-            clauses.push("SUBSTR(REPLACE(COALESCE(release_date, ''), '/', '-'), 1, 7) >= ?".to_string());
+            clauses.push(
+                "SUBSTR(REPLACE(COALESCE(release_date, ''), '/', '-'), 1, 7) >= ?".to_string(),
+            );
             params.push(SqlValue::Text(clean.to_string()));
         }
     }
@@ -295,12 +532,17 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
     if let Some(ref dt) = filter.date_to {
         let clean = dt.trim();
         if !clean.is_empty() {
-            clauses.push("SUBSTR(REPLACE(COALESCE(release_date, ''), '/', '-'), 1, 7) <= ?".to_string());
+            clauses.push(
+                "SUBSTR(REPLACE(COALESCE(release_date, ''), '/', '-'), 1, 7) <= ?".to_string(),
+            );
             params.push(SqlValue::Text(clean.to_string()));
         }
     }
 
-    let add_in_clause = |col_expr: &str, items: &Vec<String>, clauses: &mut Vec<String>, params: &mut Vec<SqlValue>| {
+    let add_in_clause = |col_expr: &str,
+                         items: &Vec<String>,
+                         clauses: &mut Vec<String>,
+                         params: &mut Vec<SqlValue>| {
         if !items.is_empty() {
             let placeholders = vec!["?"; items.len()].join(", ");
             clauses.push(format!("{} IN ({})", col_expr, placeholders));
@@ -310,15 +552,60 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         }
     };
 
-    add_in_clause("COALESCE(set_name_ua, set_name_en)", &filter.sets, &mut clauses, &mut params);
-    add_in_clause("COALESCE(origin_event_ua, origin_event_en)", &filter.origins, &mut clauses, &mut params);
-    add_in_clause("COALESCE(season_era, '')", &filter.eras, &mut clauses, &mut params);
-    add_in_clause("COALESCE(card_subtype_ua, card_subtype_en)", &filter.subtypes, &mut clauses, &mut params);
-    add_in_clause("COALESCE(primary_element, '')", &filter.elements, &mut clauses, &mut params);
-    add_in_clause("COALESCE(rarity_name, '')", &filter.rarities, &mut clauses, &mut params);
-    add_in_clause("COALESCE(holo_foil_effect, '')", &filter.foils, &mut clauses, &mut params);
-    add_in_clause("COALESCE(artist, '')", &filter.artists, &mut clauses, &mut params);
-    add_in_clause("COALESCE(stage, '')", &filter.stages, &mut clauses, &mut params);
+    add_in_clause(
+        "COALESCE(set_name_ua, set_name_en)",
+        &filter.sets,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(origin_event_ua, origin_event_en)",
+        &filter.origins,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(season_era, '')",
+        &filter.eras,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(card_subtype_ua, card_subtype_en)",
+        &filter.subtypes,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(primary_element, '')",
+        &filter.elements,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(rarity_name, '')",
+        &filter.rarities,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(holo_foil_effect, '')",
+        &filter.foils,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(artist, '')",
+        &filter.artists,
+        &mut clauses,
+        &mut params,
+    );
+    add_in_clause(
+        "COALESCE(stage, '')",
+        &filter.stages,
+        &mut clauses,
+        &mut params,
+    );
 
     if !filter.variants.is_empty() {
         let mut v_clauses = Vec::new();
@@ -343,17 +630,26 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
     if !filter.legalities.is_empty() {
         let mut l_clauses = Vec::new();
         for l in &filter.legalities {
-            let key = match l.as_str() {
-                "Standard (Стандарт)" => Some("standard"),
-                "Expanded (Розширений)" => Some("expanded"),
-                "Unlimited (Без обмежень)" => Some("unlimited"),
-                _ => None,
-            };
-            if let Some(k) = key {
-                l_clauses.push(format!(
-                    "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"{}\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"{}\": \"legal\"%')",
-                    k, k
-                ));
+            match l.as_str() {
+                "Standard (Стандарт)" => {
+                    l_clauses.push(
+                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
+                            .to_string(),
+                    );
+                }
+                "Expanded (Розширений)" => {
+                    l_clauses.push(
+                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
+                            .to_string(),
+                    );
+                }
+                "Unlimited (Без обмежень)" => {
+                    l_clauses.push(
+                        "(LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": false%' AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": \"banned\"%')"
+                            .to_string(),
+                    );
+                }
+                _ => {}
             }
         }
         if !l_clauses.is_empty() {
@@ -371,40 +667,67 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         }
     }
 
-    add_in_clause("COALESCE(regulation_mark, '')", &filter.reg_marks, &mut clauses, &mut params);
+    add_in_clause(
+        "COALESCE(regulation_mark, '')",
+        &filter.reg_marks,
+        &mut clauses,
+        &mut params,
+    );
 
     if !filter.game_rules.is_empty() {
         let mut r_clauses = Vec::new();
-        let rule_box_cond = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(name_en, '')) LIKE 'radiant %' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ace spec%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%prism star%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%vmax%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%vstar%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%gx%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ex%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%mega%')";
-
         for rule in &filter.game_rules {
             match rule.as_str() {
                 "Формат GLC (без Rule Box)" => {
-                    r_clauses.push(format!("NOT {}", rule_box_cond));
+                    r_clauses.push(format!("NOT {}", RULE_BOX_SQL));
                 }
                 "Звичайні (1 приз, без Rule Box)" => {
-                    r_clauses.push(format!("(supertype IN ('Покемон', 'Pokémon') AND NOT {})", rule_box_cond));
+                    r_clauses.push(format!(
+                        "(supertype IN ('Покемон', 'Pokémon') AND NOT {})",
+                        RULE_BOX_SQL
+                    ));
                 }
                 "Мульти-призові (2–3 карти призу: ex/V/GX)" => {
-                    r_clauses.push("(LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'EX', 'GX', 'V', 'VMAX', 'VSTAR', 'MEGA', 'TAG TEAM'))".to_string());
+                    r_clauses.push(
+                        "(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') OR stage IN ('VMAX', 'VSTAR', 'V-UNION', 'Легенда (LEGEND)')))"
+                            .to_string(),
+                    );
                 }
                 "Ліміт 1 на колоду (ACE SPEC / Radiant / Prism)" => {
-                    r_clauses.push("(LOWER(COALESCE(name_en, '')) LIKE 'radiant %' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ace spec%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%prism star%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%')".to_string());
+                    r_clauses.push(
+                        "(LOWER(COALESCE(name_en, '')) LIKE 'radiant %' OR LOWER(COALESCE(name_en, '')) LIKE '%prism star%' OR COALESCE(name_en, '') LIKE '%◇%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ace spec%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%prism star%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%')"
+                            .to_string(),
+                    );
                 }
                 "Покемони зі Здібністю (Ability)" => {
-                    r_clauses.push("(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(rules_summary, '')) LIKE '%здатність:%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%ability:%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%poké-power%' OR LOWER(COALESCE(rules_summary, '')) LIKE '%poké-body%'))".to_string());
+                    r_clauses.push(format!(
+                        "(supertype IN ('Покемон', 'Pokémon') AND {})",
+                        ABILITY_SQL
+                    ));
                 }
                 "Безкоштовний відступ (Retreat = 0)" => {
-                    r_clauses.push("(supertype IN ('Покемон', 'Pokémon') AND CAST(COALESCE(NULLIF(TRIM(retreat_cost), ''), '-1') AS INTEGER) = 0)".to_string());
+                    r_clauses.push(
+                        "(supertype IN ('Покемон', 'Pokémon') AND CAST(COALESCE(NULLIF(TRIM(retreat_cost), ''), '-1') AS INTEGER) = 0)"
+                            .to_string(),
+                    );
                 }
                 "Тренери: Підтримка (Supporter, 1 за хід)" => {
-                    r_clauses.push("(LOWER(COALESCE(card_subtype_en, '')) LIKE '%supporter%' OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%підтримка%')".to_string());
+                    r_clauses.push(format!(
+                        "(supertype IN ('Тренер', 'Trainer') AND {})",
+                        SUPPORTER_SQL
+                    ));
                 }
                 "Тренери: Предмети та Інструменти (без ліміту)" => {
-                    r_clauses.push("(LOWER(COALESCE(card_subtype_en, '')) LIKE '%item%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%tool%' OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%предмет%' OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%інструмент%')".to_string());
+                    r_clauses.push(format!(
+                        "(supertype IN ('Тренер', 'Trainer') AND NOT {} AND NOT {})",
+                        SUPPORTER_SQL, STADIUM_SQL
+                    ));
                 }
                 "Тренери: Стадіони (Stadium)" => {
-                    r_clauses.push("(LOWER(COALESCE(card_subtype_en, '')) LIKE '%stadium%' OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%стадіон%')".to_string());
+                    r_clauses.push(format!(
+                        "(supertype IN ('Тренер', 'Trainer') AND {})",
+                        STADIUM_SQL
+                    ));
                 }
                 _ => {}
             }
@@ -423,18 +746,14 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
 
 fn build_order_by(sort_by: &Option<String>) -> &'static str {
     match sort_by.as_deref() {
-        // Від рідкісного (менший %) до звичайного (більший %)
         Some("rarity_asc") => "CAST(COALESCE(rarity_rate_pct, 100.0) AS REAL) ASC, id ASC",
-        // Від звичайного до рідкісного
         Some("rarity_desc") => "CAST(COALESCE(rarity_rate_pct, 0.0) AS REAL) DESC, id ASC",
-        // Ціна від низької до високої
         Some("price_asc") => "CAST(COALESCE(price_estimate_2026_uah, 0.0) AS REAL) ASC, id ASC",
-        // Ціна від високої до низької
         Some("price_desc") => "CAST(COALESCE(price_estimate_2026_uah, 0.0) AS REAL) DESC, id ASC",
-        // Номер у сеті від низького до високого
         Some("num_asc") => "CAST(COALESCE(card_number, 0) AS INTEGER) ASC, card_number ASC, id ASC",
-        // Номер у сеті від високого до низького
-        Some("num_desc") => "CAST(COALESCE(card_number, 0) AS INTEGER) DESC, card_number DESC, id ASC",
+        Some("num_desc") => {
+            "CAST(COALESCE(card_number, 0) AS INTEGER) DESC, card_number DESC, id ASC"
+        }
         _ => "RANDOM()",
     }
 }
@@ -454,29 +773,588 @@ fn distinct_strings(conn: &Connection, sql: &str) -> Vec<String> {
     out
 }
 
+fn search_cards_in_conn(
+    conn: &Connection,
+    query: &str,
+    filter: Option<CardFilter>,
+) -> Result<Vec<SearchItem>, String> {
+    let clean = query.trim();
+    let q_lower = clean.to_lowercase();
+    let active_filter = filter.unwrap_or_default();
+    let (filter_where, params) = build_filter_where(&active_filter);
+
+    let order_sql = build_order_by(&active_filter.sort_by);
+    let final_order = if order_sql == "RANDOM()" {
+        "id ASC"
+    } else {
+        order_sql
+    };
+
+    let sql = if q_lower.is_empty() {
+        format!(
+            "SELECT id, name_en, COALESCE(name_uk, name_ua, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
+             FROM cards
+             WHERE ({})
+             ORDER BY {}
+             LIMIT 60",
+            filter_where, final_order
+        )
+    } else {
+        format!(
+            "SELECT id, name_en, COALESCE(name_uk, name_ua, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
+             FROM cards
+             WHERE ({})
+             ORDER BY {}",
+            filter_where, final_order
+        )
+    };
+
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(params_from_iter(params))
+        .map_err(|e| e.to_string())?;
+
+    let mut results = Vec::with_capacity(60);
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let id: String = row.get(0).map_err(|e| e.to_string())?;
+        let name_en: Option<String> = row.get(1).map_err(|e| e.to_string())?;
+        let title_ua: Option<String> = row.get(2).map_err(|e| e.to_string())?;
+        let num: Option<String> = row.get(3).map_err(|e| e.to_string())?;
+        let is_fav: i64 = row.get(4).map_err(|e| e.to_string())?;
+
+        if !q_lower.is_empty() {
+            let hit = id.to_lowercase().contains(&q_lower)
+                || name_en
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(&q_lower))
+                    .unwrap_or(false)
+                || title_ua
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(&q_lower))
+                    .unwrap_or(false)
+                || num
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(&q_lower))
+                    .unwrap_or(false);
+            if !hit {
+                continue;
+            }
+        }
+
+        let star = if is_fav == 1 { "⭐ " } else { "" };
+        let main_title = title_ua.unwrap_or_else(|| name_en.clone().unwrap_or_default());
+        let en_sub = match name_en {
+            Some(ref en) if en != &main_title => format!(" ({})", en),
+            _ => String::new(),
+        };
+        let num_info = num
+            .filter(|n| !n.is_empty() && n != "None")
+            .map(|n| format!(" #{}", n))
+            .unwrap_or_default();
+
+        results.push(SearchItem {
+            id: id.clone(),
+            label: format!("{}{}{}{} [{}]", star, main_title, en_sub, num_info, id),
+        });
+        if results.len() >= 60 {
+            break;
+        }
+    }
+    Ok(results)
+}
+
+fn generate_deck_in_conn(
+    conn: &Connection,
+    req: DeckGenRequest,
+) -> Result<GeneratedDeckResult, String> {
+    let mode = req.mode_id.to_lowercase();
+    let target_total: usize = if mode == "prerelease" { 40 } else { 60 };
+    let is_glc = mode == "glc";
+    let max_copies_default: usize = if is_glc {
+        1
+    } else if mode == "prerelease" {
+        6
+    } else {
+        4
+    };
+
+    let archetype = req
+        .archetype
+        .clone()
+        .unwrap_or_else(|| "balanced".to_string())
+        .to_lowercase();
+    let (target_poke, target_trainer, target_energy): (usize, usize, usize) =
+        if mode == "prerelease" {
+            (14, 12, 14)
+        } else {
+            match archetype.as_str() {
+                "aggro" => (18, 28, 14),
+                "evolution" => (18, 30, 12),
+                _ => (15, 31, 14),
+            }
+        };
+
+    let mut format_clauses: Vec<String> = Vec::new();
+    if mode == "standard" || mode == "prerelease" {
+        format_clauses.push(
+            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
+                .to_string(),
+        );
+    } else if mode == "expanded" || mode == "glc" {
+        format_clauses.push(
+            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
+                .to_string(),
+        );
+    }
+
+    let forbid_rule_box = is_glc || archetype == "no_rulebox" || mode == "prerelease";
+    if forbid_rule_box {
+        format_clauses.push(format!("NOT {}", RULE_BOX_SQL));
+    }
+
+    let format_where = if format_clauses.is_empty() {
+        "1=1".to_string()
+    } else {
+        format_clauses.join(" AND ")
+    };
+
+    let mut common_clauses = format_clauses.clone();
+    let mut year_params: Vec<SqlValue> = Vec::new();
+    if let Some(yf) = req.year_from {
+        if yf > 1990 {
+            common_clauses
+                .push("CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= ?".into());
+            year_params.push(SqlValue::Integer(yf as i64));
+        }
+    }
+    if let Some(yt) = req.year_to {
+        if yt > 1990 {
+            common_clauses
+                .push("CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= ?".into());
+            year_params.push(SqlValue::Integer(yt as i64));
+        }
+    }
+    let common_where = if common_clauses.is_empty() {
+        "1=1".to_string()
+    } else {
+        common_clauses.join(" AND ")
+    };
+
+    let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
+    if chosen_elem.is_empty() || chosen_elem == "auto" {
+        let elem_pool = [
+            "Вогонь",
+            "Вода",
+            "Трава",
+            "Електрика",
+            "Психіка",
+            "Бій",
+            "Темрява",
+            "Метал",
+        ];
+        let idx = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos() as usize)
+            % elem_pool.len();
+        chosen_elem = elem_pool[idx].to_string();
+    }
+
+    let order_prefix = if req.prefer_favorites {
+        "COALESCE(is_favorite, 0) DESC, RANDOM()"
+    } else {
+        "RANDOM()"
+    };
+
+    #[derive(Clone)]
+    struct RawCandidate {
+        id: String,
+        name_uk: String,
+        name_en: String,
+        subtype: String,
+        stage: String,
+        element: String,
+        set_info: String,
+        rules_summary: String,
+    }
+
+    let fetch_candidates = |base_where: &str,
+                            base_params: &[SqlValue],
+                            extra_where: &str,
+                            extra_params: &[SqlValue],
+                            limit: usize|
+     -> Vec<RawCandidate> {
+        let sql = format!(
+            "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, ''), COALESCE(rules_summary, '') FROM cards WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
+            base_where, extra_where, order_prefix, limit
+        );
+        let mut all_params = Vec::with_capacity(base_params.len() + extra_params.len());
+        all_params.extend_from_slice(base_params);
+        all_params.extend_from_slice(extra_params);
+
+        let mut list = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) = stmt.query_map(params_from_iter(all_params), |r| {
+                Ok(RawCandidate {
+                    id: r.get(0)?,
+                    name_uk: r.get(1)?,
+                    name_en: r.get(2)?,
+                    subtype: r.get(3)?,
+                    stage: r.get(4)?,
+                    element: r.get(5)?,
+                    set_info: r.get(6)?,
+                    rules_summary: r.get(7)?,
+                })
+            }) {
+                for item in rows.flatten() {
+                    list.push(item);
+                }
+            }
+        }
+        list
+    };
+
+    let mut entries: Vec<DeckEntry> = Vec::new();
+    let mut name_counts: HashMap<String, usize> = HashMap::new();
+    let mut ace_spec_used = false;
+    let mut radiant_used = false;
+    let mut gold_star_used = false;
+    let mut prism_used = std::collections::HashSet::new();
+
+    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool, bool) {
+        let low_n = c.name_en.to_lowercase();
+        let low_s = c.subtype.to_lowercase();
+        let low_r = c.rules_summary.to_lowercase();
+        let is_rad = low_n.starts_with("radiant ") || low_r.contains("radiant");
+        let is_ace = low_s.contains("ace spec") || low_r.contains("ace spec");
+        let is_prism = low_s.contains("prism")
+            || low_n.contains("prism star")
+            || low_n.contains('◇')
+            || low_r.contains("prism star");
+        let is_gold = low_n.contains('☆') || low_n.contains('★') || low_n.starts_with("shining ");
+        (is_rad, is_ace, is_prism, is_gold)
+    };
+
+    let mut add_cards_from_pool =
+        |pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
+            if needed == 0 {
+                return 0;
+            }
+            let mut added = 0;
+            for c in pool {
+                if added >= needed {
+                    break;
+                }
+                let norm_name = c.name_en.trim().to_lowercase();
+                if norm_name.is_empty() {
+                    continue;
+                }
+                let (is_rad, is_ace, is_prism, is_gold) = is_one_per_deck(&c);
+                if is_rad && radiant_used {
+                    continue;
+                }
+                if is_ace && ace_spec_used {
+                    continue;
+                }
+                if is_prism && prism_used.contains(&norm_name) {
+                    continue;
+                }
+                if mode == "unlimited" && is_gold && gold_star_used {
+                    continue;
+                }
+
+                let is_single = is_rad || is_ace || is_prism || (mode == "unlimited" && is_gold);
+                let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
+                let max_for_card = if is_single { 1 } else { max_copies_default };
+                if cur_cnt >= max_for_card {
+                    continue;
+                }
+
+                let rem_slot = max_for_card - cur_cnt;
+                let rem_need = needed - added;
+                let take = preferred_copies.min(rem_slot).min(rem_need).max(1);
+
+                if is_rad {
+                    radiant_used = true;
+                }
+                if is_ace {
+                    ace_spec_used = true;
+                }
+                if is_prism {
+                    prism_used.insert(norm_name.clone());
+                }
+                if mode == "unlimited" && is_gold {
+                    gold_star_used = true;
+                }
+                name_counts.insert(norm_name, cur_cnt + take);
+
+                if let Some(existing) = entries.iter_mut().find(|e| e.card_id == c.id) {
+                    existing.count += take;
+                } else {
+                    entries.push(DeckEntry {
+                        card_id: c.id.clone(),
+                        count: take,
+                        name_uk: c.name_uk.clone(),
+                        name_en: c.name_en.clone(),
+                        category: cat.to_string(),
+                        subtype: if !c.stage.is_empty() {
+                            c.stage.clone()
+                        } else {
+                            c.subtype.clone()
+                        },
+                        element: c.element.clone(),
+                        set_info: c.set_info.clone(),
+                    });
+                }
+                added += take;
+            }
+            added
+        };
+
+    // 1. ДОБИРАЄМО ПОКЕМОНІВ (без хибного LIKE '%basic%' на card_subtype_en)
+    let elem_param = [SqlValue::Text(chosen_elem.clone())];
+    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
+    let evo_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
+    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ?";
+
+    let basic_target = if archetype == "aggro" {
+        (target_poke * 2) / 3
+    } else {
+        target_poke / 2
+    };
+    let copies_poke = if is_glc { 1 } else { 2 };
+
+    let mut poke_added = add_cards_from_pool(
+        fetch_candidates(&common_where, &year_params, basic_where, &elem_param, 100),
+        basic_target,
+        "pokemon",
+        copies_poke,
+    );
+    if poke_added < target_poke {
+        poke_added += add_cards_from_pool(
+            fetch_candidates(&common_where, &year_params, evo_where, &elem_param, 100),
+            target_poke - poke_added,
+            "pokemon",
+            copies_poke,
+        );
+    }
+    if poke_added < target_poke {
+        poke_added += add_cards_from_pool(
+            fetch_candidates(
+                &common_where,
+                &year_params,
+                any_elem_poke_where,
+                &elem_param,
+                120,
+            ),
+            target_poke - poke_added,
+            "pokemon",
+            copies_poke,
+        );
+    }
+    // Фолбек у межах формату (якщо обрано вузькі роки)
+    if poke_added < target_poke {
+        poke_added += add_cards_from_pool(
+            fetch_candidates(&format_where, &[], basic_where, &elem_param, 100),
+            basic_target.saturating_sub(poke_added),
+            "pokemon",
+            copies_poke,
+        );
+        if poke_added < target_poke {
+            poke_added += add_cards_from_pool(
+                fetch_candidates(&format_where, &[], any_elem_poke_where, &elem_param, 120),
+                target_poke - poke_added,
+                "pokemon",
+                copies_poke,
+            );
+        }
+    }
+    // Для не-GLC режимів — добираємо Безбарвних Покемонів
+    if poke_added < target_poke && !is_glc {
+        let colorless_where =
+            "supertype IN ('Покемон', 'Pokémon') AND primary_element = 'Безбарвний'";
+        poke_added += add_cards_from_pool(
+            fetch_candidates(&common_where, &year_params, colorless_where, &[], 80),
+            target_poke - poke_added,
+            "pokemon",
+            copies_poke,
+        );
+        if poke_added < target_poke {
+            poke_added += add_cards_from_pool(
+                fetch_candidates(&format_where, &[], colorless_where, &[], 80),
+                target_poke - poke_added,
+                "pokemon",
+                copies_poke,
+            );
+        }
+    }
+
+    // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ
+    let copies_trainer = if is_glc { 1 } else { 2 };
+    let sup_need = target_trainer / 3;
+    let item_need = target_trainer - sup_need;
+
+    let sup_where = format!("supertype IN ('Тренер', 'Trainer') AND {}", SUPPORTER_SQL);
+    let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
+    let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
+
+    let mut tr_added = add_cards_from_pool(
+        fetch_candidates(&common_where, &year_params, &sup_where, &[], 100),
+        sup_need,
+        "trainer",
+        copies_trainer,
+    );
+    tr_added += add_cards_from_pool(
+        fetch_candidates(&common_where, &year_params, &item_where, &[], 140),
+        item_need,
+        "trainer",
+        copies_trainer,
+    );
+    if tr_added < target_trainer {
+        tr_added += add_cards_from_pool(
+            fetch_candidates(&common_where, &year_params, any_trainer_where, &[], 140),
+            target_trainer - tr_added,
+            "trainer",
+            copies_trainer,
+        );
+    }
+    if tr_added < target_trainer {
+        tr_added += add_cards_from_pool(
+            fetch_candidates(&format_where, &[], any_trainer_where, &[], 140),
+            target_trainer - tr_added,
+            "trainer",
+            copies_trainer,
+        );
+    }
+    if tr_added < target_trainer {
+        let safe_fb_where = if forbid_rule_box {
+            format!("NOT {}", RULE_BOX_SQL)
+        } else {
+            "1=1".to_string()
+        };
+        tr_added += add_cards_from_pool(
+            fetch_candidates(&safe_fb_where, &[], any_trainer_where, &[], 140),
+            target_trainer - tr_added,
+            "trainer",
+            copies_trainer,
+        );
+    }
+
+    // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (тільки справжні базові Енергії, без Double Colorless!)
+    let current_sum = poke_added + tr_added;
+    let energy_need = if target_total > current_sum {
+        target_total - current_sum
+    } else {
+        target_energy.min(target_total.saturating_sub(current_sum))
+    };
+
+    let elem_en = match chosen_elem.as_str() {
+        "Вогонь" => "fire",
+        "Вода" => "water",
+        "Трава" => "grass",
+        "Електрика" => "lightning",
+        "Психіка" => "psychic",
+        "Бій" => "fighting",
+        "Темрява" => "darkness",
+        "Метал" => "metal",
+        "Фея" => "fairy",
+        _ => "fire",
+    };
+
+    let mut en_added = 0;
+    if energy_need > 0 {
+        let exact_sql = "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
+            FROM cards \
+            WHERE supertype IN ('Енергія', 'Energy') \
+              AND (LOWER(TRIM(name_en)) = ?1 OR LOWER(TRIM(name_en)) = ?2) \
+            ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
+            LIMIT 1";
+        let p_basic = format!("basic {} energy", elem_en);
+        let p_plain = format!("{} energy", elem_en);
+
+        let energy_row = conn
+            .query_row(exact_sql, [&p_basic, &p_plain], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .ok()
+            .or_else(|| {
+                conn.query_row(
+                    "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
+                     FROM cards \
+                     WHERE supertype IN ('Енергія', 'Energy') \
+                       AND LOWER(TRIM(name_en)) IN ('basic fire energy', 'basic water energy', 'basic grass energy', 'basic lightning energy', 'basic psychic energy', 'basic fighting energy', 'basic darkness energy', 'basic metal energy', 'fire energy', 'water energy', 'grass energy', 'lightning energy') \
+                     ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
+                     LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .ok()
+            });
+
+        if let Some((eid, euk, een, eset)) = energy_row {
+            entries.push(DeckEntry {
+                card_id: eid,
+                count: energy_need,
+                name_uk: euk,
+                name_en: een,
+                category: "energy".to_string(),
+                subtype: "Базова Енергія".to_string(),
+                element: chosen_elem.clone(),
+                set_info: eset,
+            });
+            en_added = energy_need;
+        }
+    }
+
+    let total_cards = poke_added + tr_added + en_added;
+    Ok(GeneratedDeckResult {
+        mode_id: mode,
+        total_cards,
+        pokemon_count: poke_added,
+        trainer_count: tr_added,
+        energy_count: en_added,
+        chosen_element: chosen_elem,
+        entries,
+    })
+}
+
 mod commands {
     use super::*;
 
     #[tauri::command]
     pub fn get_random_card(exclude_ids: Option<Vec<String>>) -> Result<PokemonCard, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
+        let conn = open_db()?;
         let excl = exclude_ids.unwrap_or_default();
         if !excl.is_empty() {
             let placeholders = vec!["?"; excl.len()].join(", ");
-            let sql = format!("SELECT * FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1", placeholders);
+            let sql = format!(
+                "SELECT * FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                placeholders
+            );
             let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
             if let Ok(card) = query_card_by_sql(&conn, &sql, params) {
                 return Ok(card);
             }
         }
-        query_card_by_sql(&conn, "SELECT * FROM cards ORDER BY RANDOM() LIMIT 1", Vec::new())
+        query_card_by_sql(
+            &conn,
+            "SELECT * FROM cards ORDER BY RANDOM() LIMIT 1",
+            Vec::new(),
+        )
     }
 
     #[tauri::command]
-    pub fn get_filtered_card(filter: CardFilter, seq_index: usize, exclude_ids: Option<Vec<String>>) -> Result<PokemonCard, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
+    pub fn get_filtered_card(
+        filter: CardFilter,
+        seq_index: usize,
+        exclude_ids: Option<Vec<String>>,
+    ) -> Result<PokemonCard, String> {
+        let conn = open_db()?;
 
         let (where_sql, mut params) = build_filter_where(&filter);
         let order_sql = build_order_by(&filter.sort_by);
@@ -497,12 +1375,17 @@ mod commands {
                     return Ok(card);
                 }
             }
-            let sql = format!("SELECT * FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1", where_sql);
+            let sql = format!(
+                "SELECT * FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1",
+                where_sql
+            );
             query_card_by_sql(&conn, &sql, params)
         } else {
             let count_sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
             let total: usize = conn
-                .query_row(&count_sql, params_from_iter(params.clone()), |row| row.get::<_, i64>(0))
+                .query_row(&count_sql, params_from_iter(params.clone()), |row| {
+                    row.get::<_, i64>(0)
+                })
                 .map_err(|e| e.to_string())? as usize;
 
             if total == 0 {
@@ -510,22 +1393,27 @@ mod commands {
             }
             let offset = seq_index % total;
             params.push(SqlValue::Integer(offset as i64));
-            let sql = format!("SELECT * FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?", where_sql, order_sql);
+            let sql = format!(
+                "SELECT * FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
+                where_sql, order_sql
+            );
             query_card_by_sql(&conn, &sql, params)
         }
     }
 
     #[tauri::command]
     pub fn get_card_by_id(card_id: String) -> Result<PokemonCard, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
-        query_card_by_sql(&conn, "SELECT * FROM cards WHERE id = ?1 LIMIT 1", vec![SqlValue::Text(card_id)])
+        let conn = open_db()?;
+        query_card_by_sql(
+            &conn,
+            "SELECT * FROM cards WHERE id = ?1 LIMIT 1",
+            vec![SqlValue::Text(card_id)],
+        )
     }
 
     #[tauri::command]
     pub fn toggle_favorite(card_id: String) -> Result<i64, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
+        let conn = open_db()?;
         conn.execute(
             "UPDATE cards SET is_favorite = CASE WHEN COALESCE(is_favorite, 0) = 1 THEN 0 ELSE 1 END WHERE id = ?1",
             [&card_id],
@@ -533,25 +1421,55 @@ mod commands {
         .map_err(|e| e.to_string())?;
 
         let new_val: i64 = conn
-            .query_row("SELECT COALESCE(is_favorite, 0) FROM cards WHERE id = ?1", [&card_id], |row| row.get(0))
+            .query_row(
+                "SELECT COALESCE(is_favorite, 0) FROM cards WHERE id = ?1",
+                [&card_id],
+                |row| row.get(0),
+            )
             .map_err(|e| e.to_string())?;
         Ok(new_val)
     }
 
     #[tauri::command]
     pub fn get_filter_options() -> Result<FilterOptions, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
+        let conn = open_db()?;
 
-        let sets = distinct_strings(&conn, "SELECT DISTINCT COALESCE(set_name_ua, set_name_en) FROM cards WHERE set_name_ua IS NOT NULL ORDER BY 1 ASC");
-        let origins = distinct_strings(&conn, "SELECT DISTINCT COALESCE(origin_event_ua, origin_event_en) FROM cards WHERE origin_event_ua IS NOT NULL ORDER BY 1 ASC");
-        let eras = distinct_strings(&conn, "SELECT DISTINCT season_era FROM cards WHERE season_era IS NOT NULL ORDER BY 1 ASC");
-        let subtypes = distinct_strings(&conn, "SELECT DISTINCT COALESCE(card_subtype_ua, card_subtype_en) FROM cards WHERE card_subtype_ua IS NOT NULL ORDER BY 1 ASC");
-        let elements = distinct_strings(&conn, "SELECT DISTINCT primary_element FROM cards WHERE primary_element IS NOT NULL ORDER BY 1 ASC");
-        let rarities = distinct_strings(&conn, "SELECT DISTINCT rarity_name FROM cards WHERE rarity_name IS NOT NULL ORDER BY 1 ASC");
-        let foils = distinct_strings(&conn, "SELECT DISTINCT holo_foil_effect FROM cards WHERE holo_foil_effect IS NOT NULL ORDER BY 1 ASC");
-        let artists = distinct_strings(&conn, "SELECT DISTINCT artist FROM cards WHERE artist IS NOT NULL ORDER BY 1 ASC");
-        let stages = distinct_strings(&conn, "SELECT DISTINCT stage FROM cards WHERE stage IS NOT NULL AND TRIM(stage) != '' ORDER BY 1 ASC");
+        let sets = distinct_strings(
+            &conn,
+            "SELECT DISTINCT COALESCE(set_name_ua, set_name_en) FROM cards WHERE set_name_ua IS NOT NULL ORDER BY 1 ASC",
+        );
+        let origins = distinct_strings(
+            &conn,
+            "SELECT DISTINCT COALESCE(origin_event_ua, origin_event_en) FROM cards WHERE origin_event_ua IS NOT NULL ORDER BY 1 ASC",
+        );
+        let eras = distinct_strings(
+            &conn,
+            "SELECT DISTINCT season_era FROM cards WHERE season_era IS NOT NULL ORDER BY 1 ASC",
+        );
+        let subtypes = distinct_strings(
+            &conn,
+            "SELECT DISTINCT COALESCE(card_subtype_ua, card_subtype_en) FROM cards WHERE card_subtype_ua IS NOT NULL ORDER BY 1 ASC",
+        );
+        let elements = distinct_strings(
+            &conn,
+            "SELECT DISTINCT primary_element FROM cards WHERE primary_element IS NOT NULL ORDER BY 1 ASC",
+        );
+        let rarities = distinct_strings(
+            &conn,
+            "SELECT DISTINCT rarity_name FROM cards WHERE rarity_name IS NOT NULL ORDER BY 1 ASC",
+        );
+        let foils = distinct_strings(
+            &conn,
+            "SELECT DISTINCT holo_foil_effect FROM cards WHERE holo_foil_effect IS NOT NULL ORDER BY 1 ASC",
+        );
+        let artists = distinct_strings(
+            &conn,
+            "SELECT DISTINCT artist FROM cards WHERE artist IS NOT NULL ORDER BY 1 ASC",
+        );
+        let stages = distinct_strings(
+            &conn,
+            "SELECT DISTINCT stage FROM cards WHERE stage IS NOT NULL AND TRIM(stage) != '' ORDER BY 1 ASC",
+        );
         let variants = vec![
             "Normal (Звичайна)".to_string(),
             "Holo (Голографічна)".to_string(),
@@ -575,7 +1493,10 @@ mod commands {
             "Тренери: Предмети та Інструменти (без ліміту)".to_string(),
             "Тренери: Стадіони (Stadium)".to_string(),
         ];
-        let reg_marks = distinct_strings(&conn, "SELECT DISTINCT regulation_mark FROM cards WHERE regulation_mark IS NOT NULL AND TRIM(regulation_mark) != '' ORDER BY 1 ASC");
+        let reg_marks = distinct_strings(
+            &conn,
+            "SELECT DISTINCT regulation_mark FROM cards WHERE regulation_mark IS NOT NULL AND TRIM(regulation_mark) != '' ORDER BY 1 ASC",
+        );
 
         let (min_ym, max_ym): (String, String) = conn
             .query_row(
@@ -588,7 +1509,11 @@ mod commands {
             .unwrap_or(("1999-01".to_string(), "2026-12".to_string()));
 
         let favorites_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM cards WHERE COALESCE(is_favorite, 0) = 1", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM cards WHERE COALESCE(is_favorite, 0) = 1",
+                [],
+                |row| row.get(0),
+            )
             .unwrap_or(0);
 
         Ok(FilterOptions {
@@ -613,112 +1538,9 @@ mod commands {
 
     #[tauri::command]
     pub fn search_cards(query: String, filter: Option<CardFilter>) -> Result<Vec<SearchItem>, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        ensure_favorite_column(&conn);
-
-        let clean = query.trim();
-        let active_filter = filter.unwrap_or_default();
-        let (filter_where, mut params) = build_filter_where(&active_filter);
-
-        let mut text_clause = "1=1".to_string();
-        if !clean.is_empty() {
-            let q_orig = format!("%{}%", clean);
-            let q_lower = format!("%{}%", clean.to_lowercase());
-            let mut chars = clean.chars();
-            let q_cap = match chars.next() {
-                None => q_orig.clone(),
-                Some(f) => format!("%{}{}%", f.to_uppercase(), chars.as_str()),
-            };
-
-            text_clause = "(id LIKE ? OR id LIKE ? OR name_en LIKE ? OR name_en LIKE ? OR name_en LIKE ? OR name_uk LIKE ? OR name_uk LIKE ? OR name_uk LIKE ? OR card_number LIKE ?)".to_string();
-            params.push(SqlValue::Text(q_orig.clone()));
-            params.push(SqlValue::Text(q_lower.clone()));
-            params.push(SqlValue::Text(q_orig.clone()));
-            params.push(SqlValue::Text(q_lower.clone()));
-            params.push(SqlValue::Text(q_cap.clone()));
-            params.push(SqlValue::Text(q_orig.clone()));
-            params.push(SqlValue::Text(q_lower));
-            params.push(SqlValue::Text(q_cap));
-            params.push(SqlValue::Text(q_orig));
-        }
-
-        let order_sql = build_order_by(&active_filter.sort_by);
-        let final_order = if order_sql == "RANDOM()" { "id ASC" } else { order_sql };
-
-        let sql = format!(
-            "SELECT id, name_en, COALESCE(name_uk, name_ua, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
-             FROM cards
-             WHERE ({}) AND ({})
-             ORDER BY {}
-             LIMIT 60",
-            filter_where, text_clause, final_order
-        );
-
-        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-        let card_iter = stmt
-            .query_map(params_from_iter(params), |row| {
-                let id: String = row.get(0)?;
-                let name_en: Option<String> = row.get(1)?;
-                let title_ua: Option<String> = row.get(2)?;
-                let num: Option<String> = row.get(3)?;
-                let is_fav: i64 = row.get(4)?;
-
-                let star = if is_fav == 1 { "⭐ " } else { "" };
-                let main_title = title_ua.unwrap_or_else(|| name_en.clone().unwrap_or_default());
-                let en_sub = match name_en {
-                    Some(ref en) if en != &main_title => format!(" ({})", en),
-                    _ => String::new(),
-                };
-                let num_info = num.filter(|n| n != "None").map(|n| format!(" #{}", n)).unwrap_or_default();
-
-                Ok(SearchItem {
-                    id: id.clone(),
-                    label: format!("{}{}{}{} [{}]", star, main_title, en_sub, num_info, id),
-                })
-            })
-            .map_err(|e| e.to_string())?;
-
-        let mut results = Vec::new();
-        for card in card_iter.flatten() {
-            results.push(card);
-        }
-        Ok(results)
+        let conn = open_db()?;
+        search_cards_in_conn(&conn, &query, filter)
     }
-
-
-    #[derive(serde::Deserialize)]
-    pub struct DeckGenRequest {
-        pub mode_id: String,
-        pub element: Option<String>,
-        pub year_from: Option<i32>,
-        pub year_to: Option<i32>,
-        pub archetype: Option<String>,
-        pub prefer_favorites: bool,
-    }
-
-    #[derive(serde::Serialize, Clone)]
-    pub struct DeckEntry {
-        pub card_id: String,
-        pub count: usize,
-        pub name_uk: String,
-        pub name_en: String,
-        pub category: String, // "pokemon" | "trainer" | "energy"
-        pub subtype: String,
-        pub element: String,
-        pub set_info: String,
-    }
-
-    #[derive(serde::Serialize)]
-    pub struct GeneratedDeckResult {
-        pub mode_id: String,
-        pub total_cards: usize,
-        pub pokemon_count: usize,
-        pub trainer_count: usize,
-        pub energy_count: usize,
-        pub chosen_element: String,
-        pub entries: Vec<DeckEntry>,
-    }
-
 
     #[tauri::command]
     pub fn set_window_always_on_top(window: tauri::Window, pinned: bool) -> Result<bool, String> {
@@ -726,23 +1548,32 @@ mod commands {
 
         #[cfg(target_os = "linux")]
         {
-            let action = if pinned { "add,above" } else { "remove,above" };
-            let my_pid = std::process::id().to_string();
-            if let Ok(out) = std::process::Command::new("wmctrl").arg("-lp").output() {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                for line in stdout.lines() {
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.len() >= 3 && parts[2] == my_pid {
-                        let win_id = parts[0];
-                        let _ = std::process::Command::new("wmctrl")
-                            .args(["-i", "-r", win_id, "-b", action])
-                            .output();
+            let is_wayland = std::env::var("XDG_SESSION_TYPE")
+                .map(|v| v.eq_ignore_ascii_case("wayland"))
+                .unwrap_or(false);
+            let has_display = std::env::var("DISPLAY")
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false);
+
+            if !is_wayland && has_display {
+                let action = if pinned { "add,above" } else { "remove,above" };
+                let my_pid = std::process::id().to_string();
+                if let Ok(out) = std::process::Command::new("wmctrl").arg("-lp").output() {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    for line in stdout.lines() {
+                        let parts: Vec<&str> = line.split_whitespace().collect();
+                        if parts.len() >= 3 && parts[2] == my_pid {
+                            let win_id = parts[0];
+                            let _ = std::process::Command::new("wmctrl")
+                                .args(["-i", "-r", win_id, "-b", action])
+                                .output();
+                        }
                     }
                 }
+                let _ = std::process::Command::new("wmctrl")
+                    .args(["-r", "GuppyCard Widget", "-b", action])
+                    .output();
             }
-            let _ = std::process::Command::new("wmctrl")
-                .args(["-r", "GuppyCard Widget", "-b", action])
-                .output();
         }
 
         if pinned {
@@ -753,340 +1584,13 @@ mod commands {
 
     #[tauri::command]
     pub fn generate_deck(req: DeckGenRequest) -> Result<GeneratedDeckResult, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
-        let mode = req.mode_id.as_str();
-        let target_total: usize = if mode == "prerelease" { 40 } else { 60 };
-        let is_glc = mode == "glc";
-        let max_copies_default: usize = if is_glc { 1 } else if mode == "prerelease" { 6 } else { 4 };
-
-        let archetype = req.archetype.clone().unwrap_or_else(|| "balanced".to_string());
-        let (target_poke, target_trainer, target_energy): (usize, usize, usize) = if mode == "prerelease" {
-            (14, 12, 14)
-        } else {
-            match archetype.as_str() {
-                "aggro" => (18, 28, 14),
-                "evolution" => (18, 30, 12),
-                _ => (15, 31, 14),
-            }
-        };
-
-        let mut base_clauses: Vec<String> = Vec::new();
-        if mode == "standard" || mode == "prerelease" {
-            base_clauses.push("(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')".to_string());
-        } else if mode == "expanded" || mode == "glc" {
-            base_clauses.push("(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')".to_string());
-        }
-
-        let rule_box_sql = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(name_en, '')) LIKE 'radiant %' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ace spec%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%prism star%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%vmax%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%vstar%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%gx%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%ex%' OR LOWER(COALESCE(card_subtype_en, '')) LIKE '%mega%')";
-
-        if is_glc || archetype == "no_rulebox" || mode == "prerelease" {
-            base_clauses.push(format!("NOT {}", rule_box_sql));
-        }
-
-        if let Some(yf) = req.year_from {
-            if yf > 1990 {
-                base_clauses.push(format!("CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= {}", yf));
-            }
-        }
-        if let Some(yt) = req.year_to {
-            if yt > 1990 {
-                base_clauses.push(format!("CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= {}", yt));
-            }
-        }
-
-        let common_where = if base_clauses.is_empty() {
-            "1=1".to_string()
-        } else {
-            base_clauses.join(" AND ")
-        };
-
-        let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
-        if chosen_elem.is_empty() || chosen_elem == "auto" {
-            let elem_pool = ["Вогонь", "Вода", "Трава", "Електрика", "Психіка", "Бій", "Темрява", "Метал"];
-            let idx = (std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .subsec_nanos() as usize)
-                % elem_pool.len();
-            chosen_elem = elem_pool[idx].to_string();
-        }
-
-        let order_prefix = if req.prefer_favorites {
-            "COALESCE(is_favorite, 0) DESC, RANDOM()"
-        } else {
-            "RANDOM()"
-        };
-
-        #[derive(Clone)]
-        #[allow(dead_code)]
-        struct RawCandidate {
-            id: String,
-            name_uk: String,
-            name_en: String,
-            supertype: String,
-            subtype: String,
-            stage: String,
-            element: String,
-            set_info: String,
-        }
-
-        let fetch_candidates = |extra_where: &str, limit: usize| -> Vec<RawCandidate> {
-            let sql = format!(
-                "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(supertype, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') FROM cards WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
-                common_where, extra_where, order_prefix, limit
-            );
-            let mut list = Vec::new();
-            if let Ok(mut stmt) = conn.prepare(&sql) {
-                if let Ok(rows) = stmt.query_map([], |r| {
-                    Ok(RawCandidate {
-                        id: r.get(0)?,
-                        name_uk: r.get(1)?,
-                        name_en: r.get(2)?,
-                        supertype: r.get(3)?,
-                        subtype: r.get(4)?,
-                        stage: r.get(5)?,
-                        element: r.get(6)?,
-                        set_info: r.get(7)?,
-                    })
-                }) {
-                    for item in rows.flatten() {
-                        list.push(item);
-                    }
-                }
-            }
-            list
-        };
-
-        let mut entries: Vec<DeckEntry> = Vec::new();
-        let mut name_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-        let mut ace_spec_used = false;
-        let mut radiant_used = false;
-
-        let is_one_per_deck = |c: &RawCandidate| -> (bool, bool) {
-            let low_n = c.name_en.to_lowercase();
-            let low_s = c.subtype.to_lowercase();
-            let is_rad = low_n.starts_with("radiant ");
-            let is_ace = low_s.contains("ace spec") || low_s.contains("prism");
-            (is_rad, is_ace)
-        };
-
-        let mut add_cards_from_pool = |pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
-            let mut added = 0;
-            for c in pool {
-                if added >= needed {
-                    break;
-                }
-                let norm_name = c.name_en.trim().to_lowercase();
-                if norm_name.is_empty() {
-                    continue;
-                }
-                let (is_rad, is_ace) = is_one_per_deck(&c);
-                if is_rad && radiant_used {
-                    continue;
-                }
-                if is_ace && ace_spec_used {
-                    continue;
-                }
-
-                let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
-                let max_for_card = if is_rad || is_ace { 1 } else { max_copies_default };
-                if cur_cnt >= max_for_card {
-                    continue;
-                }
-
-                let rem_slot = max_for_card - cur_cnt;
-                let rem_need = needed - added;
-                let take = preferred_copies.min(rem_slot).min(rem_need).max(1);
-
-                if is_rad {
-                    radiant_used = true;
-                }
-                if is_ace {
-                    ace_spec_used = true;
-                }
-                name_counts.insert(norm_name, cur_cnt + take);
-
-                if let Some(existing) = entries.iter_mut().find(|e| e.card_id == c.id) {
-                    existing.count += take;
-                } else {
-                    entries.push(DeckEntry {
-                        card_id: c.id.clone(),
-                        count: take,
-                        name_uk: c.name_uk.clone(),
-                        name_en: c.name_en.clone(),
-                        category: cat.to_string(),
-                        subtype: if !c.stage.is_empty() { c.stage.clone() } else { c.subtype.clone() },
-                        element: c.element.clone(),
-                        set_info: c.set_info.clone(),
-                    });
-                }
-                added += take;
-            }
-            added
-        };
-
-        // 1. ДОБИРАЄМО ПОКЕМОНІВ
-        let elem_escaped = chosen_elem.replace('\'', "''");
-        let basic_where = format!(
-            "supertype IN ('Покемон', 'Pokémon') AND primary_element = '{}' AND (stage = 'Базова стадія' OR LOWER(card_subtype_en) LIKE '%basic%')",
-            elem_escaped
-        );
-        let evo_where = format!(
-            "supertype IN ('Покемон', 'Pokémon') AND primary_element = '{}' AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')",
-            elem_escaped
-        );
-        let any_elem_poke_where = format!(
-            "supertype IN ('Покемон', 'Pokémon') AND primary_element = '{}'",
-            elem_escaped
-        );
-
-        let basic_target = if archetype == "aggro" { (target_poke * 2) / 3 } else { target_poke / 2 };
-        let copies_poke = if is_glc { 1 } else { 2 };
-
-        let mut poke_added = add_cards_from_pool(fetch_candidates(&basic_where, 80), basic_target, "pokemon", copies_poke);
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(fetch_candidates(&evo_where, 80), target_poke - poke_added, "pokemon", copies_poke);
-        }
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(fetch_candidates(&any_elem_poke_where, 100), target_poke - poke_added, "pokemon", copies_poke);
-        }
-        // Якщо для вузького діапазону років не вистачило Покемонів однієї стихії (і це не GLC) — добираємо Безбарвних
-        if poke_added < target_poke && !is_glc {
-            let colorless_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = 'Безбарвний'";
-            poke_added += add_cards_from_pool(fetch_candidates(colorless_where, 60), target_poke - poke_added, "pokemon", copies_poke);
-        }
-
-        // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ (Supporter, Item, Tool, Stadium)
-        let copies_trainer = if is_glc { 1 } else { 2 };
-        let sup_need = target_trainer / 3;
-        let item_need = target_trainer - sup_need;
-
-        let sup_where = "supertype IN ('Тренер', 'Trainer') AND (LOWER(card_subtype_en) LIKE '%supporter%' OR LOWER(card_subtype_ua) LIKE '%підтримка%')";
-        let item_where = "supertype IN ('Тренер', 'Trainer') AND (LOWER(card_subtype_en) LIKE '%item%' OR LOWER(card_subtype_en) LIKE '%tool%' OR LOWER(card_subtype_en) LIKE '%stadium%' OR LOWER(card_subtype_ua) LIKE '%предмет%' OR LOWER(card_subtype_ua) LIKE '%інструмент%' OR LOWER(card_subtype_ua) LIKE '%стадіон%')";
-        let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
-
-        let mut tr_added = add_cards_from_pool(fetch_candidates(sup_where, 80), sup_need, "trainer", copies_trainer);
-        tr_added += add_cards_from_pool(fetch_candidates(item_where, 120), item_need, "trainer", copies_trainer);
-        if tr_added < target_trainer {
-            tr_added += add_cards_from_pool(fetch_candidates(any_trainer_where, 120), target_trainer - tr_added, "trainer", copies_trainer);
-        }
-        // Резервний добір базових Тренерів з усієї бази (якщо обрано дуже вузькі роки)
-        if tr_added < target_trainer {
-            let fallback_sql = format!(
-                "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(supertype, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') FROM cards WHERE supertype IN ('Тренер', 'Trainer') ORDER BY {} LIMIT 100",
-                order_prefix
-            );
-            let mut fb_pool = Vec::new();
-            if let Ok(mut stmt) = conn.prepare(&fallback_sql) {
-                if let Ok(rows) = stmt.query_map([], |r| {
-                    Ok(RawCandidate {
-                        id: r.get(0)?,
-                        name_uk: r.get(1)?,
-                        name_en: r.get(2)?,
-                        supertype: r.get(3)?,
-                        subtype: r.get(4)?,
-                        stage: r.get(5)?,
-                        element: r.get(6)?,
-                        set_info: r.get(7)?,
-                    })
-                }) {
-                    for item in rows.flatten() {
-                        fb_pool.push(item);
-                    }
-                }
-            }
-            tr_added += add_cards_from_pool(fb_pool, target_trainer - tr_added, "trainer", copies_trainer);
-        }
-
-        // 3. ДОБИРАЄМО КАРТИ ЕНЕРГІЇ (до точної кількості 60 або 40 карток)
-        let current_sum = poke_added + tr_added;
-        let energy_need = if target_total > current_sum { target_total - current_sum } else { target_energy };
-
-        let elem_en_map = match chosen_elem.as_str() {
-            "Вогонь" => "Fire",
-            "Вода" => "Water",
-            "Трава" => "Grass",
-            "Електрика" => "Lightning",
-            "Психіка" => "Psychic",
-            "Бій" => "Fighting",
-            "Темрява" => "Darkness",
-            "Метал" => "Metal",
-            _ => "Colorless",
-        };
-
-        let basic_energy_sql = format!(
-            "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(supertype, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') FROM cards WHERE supertype IN ('Енергія', 'Energy') AND (LOWER(name_en) LIKE '%{} energy%' OR primary_element = '{}') ORDER BY CASE WHEN LOWER(name_en) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() LIMIT 5",
-            elem_en_map.to_lowercase(),
-            elem_escaped
-        );
-
-        let mut en_added = 0;
-        if let Ok(mut stmt) = conn.prepare(&basic_energy_sql) {
-            if let Ok(rows) = stmt.query_map([], |r| {
-                Ok(RawCandidate {
-                    id: r.get(0)?,
-                    name_uk: r.get(1)?,
-                    name_en: r.get(2)?,
-                    supertype: r.get(3)?,
-                    subtype: r.get(4)?,
-                    stage: r.get(5)?,
-                    element: r.get(6)?,
-                    set_info: r.get(7)?,
-                })
-            }) {
-                if let Some(Ok(primary_en)) = rows.into_iter().next() {
-                    entries.push(DeckEntry {
-                        card_id: primary_en.id,
-                        count: energy_need,
-                        name_uk: primary_en.name_uk,
-                        name_en: primary_en.name_en,
-                        category: "energy".to_string(),
-                        subtype: "Базова Енергія".to_string(),
-                        element: chosen_elem.clone(),
-                        set_info: primary_en.set_info,
-                    });
-                    en_added = energy_need;
-                }
-            }
-        }
-
-        // Якщо не знайшлося профільної енергії (наприклад, для Дракона), ставимо базову Енергію з бази
-        if en_added < energy_need {
-            let rem_en = energy_need - en_added;
-            if let Ok((eid, euk, een, eset)) = conn.query_row(
-                "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') FROM cards WHERE supertype IN ('Енергія', 'Energy') ORDER BY RANDOM() LIMIT 1",
-                [],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
-            ) {
-                entries.push(DeckEntry {
-                    card_id: eid,
-                    count: rem_en,
-                    name_uk: euk,
-                    name_en: een,
-                    category: "energy".to_string(),
-                    subtype: "Енергія".to_string(),
-                    element: chosen_elem.clone(),
-                    set_info: eset,
-                });
-                en_added += rem_en;
-            }
-        }
-
-        let total_cards = poke_added + tr_added + en_added;
-        Ok(GeneratedDeckResult {
-            mode_id: req.mode_id,
-            total_cards,
-            pokemon_count: poke_added,
-            trainer_count: tr_added,
-            energy_count: en_added,
-            chosen_element: chosen_elem,
-            entries,
-        })
+        let conn = open_db()?;
+        generate_deck_in_conn(&conn, req)
     }
 
     #[tauri::command]
     pub fn get_evolution_chain(card_id: String) -> Result<Vec<String>, String> {
-        let conn = Connection::open(get_db_path()).map_err(|e| e.to_string())?;
+        let conn = open_db()?;
         let row: Option<(String, String, String)> = conn
             .query_row(
                 "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_ua, name_en, ''), COALESCE(evolves_from, '') FROM cards WHERE id = ?1 LIMIT 1",
@@ -1106,7 +1610,6 @@ mod commands {
         let mut visited = std::collections::HashSet::new();
         visited.insert(cur_en.to_lowercase());
 
-        // 1. Йдемо назад по еволюції (evolves_from)
         let mut back_steps = 0;
         while !prev_en.trim().is_empty() && back_steps < 4 {
             let key = prev_en.trim().to_lowercase();
@@ -1131,10 +1634,8 @@ mod commands {
             back_steps += 1;
         }
 
-        // Поточний покемон
         chain.push((cur_en.clone(), cur_uk));
 
-        // 2. Йдемо вперед по еволюції (хто еволюціонує з поточного)
         let mut next_target = cur_en;
         let mut fwd_steps = 0;
         while fwd_steps < 4 {
@@ -1195,16 +1696,28 @@ mod commands {
 
     #[tauri::command]
     pub fn open_external_url(url: String) -> Result<(), String> {
+        let trimmed = url.trim();
+        if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+            return Err("Дозволені лише HTTP/HTTPS посилання".to_string());
+        }
+
         #[cfg(target_os = "linux")]
         {
-            let candidates = ["xdg-open", "gio", "sensible-browser", "google-chrome", "chromium", "firefox"];
+            let candidates = [
+                "xdg-open",
+                "gio",
+                "sensible-browser",
+                "google-chrome",
+                "chromium",
+                "firefox",
+            ];
             let mut opened = false;
             for bin in candidates {
                 let mut cmd = std::process::Command::new(bin);
                 if bin == "gio" {
-                    cmd.args(["open", &url]);
+                    cmd.args(["open", trimmed]);
                 } else {
-                    cmd.arg(&url);
+                    cmd.arg(trimmed);
                 }
                 if cmd.spawn().is_ok() {
                     opened = true;
@@ -1217,15 +1730,18 @@ mod commands {
         }
         #[cfg(target_os = "windows")]
         {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", &url])
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", trimmed])
+                .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| e.to_string())?;
         }
         #[cfg(target_os = "macos")]
         {
             std::process::Command::new("open")
-                .arg(&url)
+                .arg(trimmed)
                 .spawn()
                 .map_err(|e| e.to_string())?;
         }
@@ -1235,8 +1751,12 @@ mod commands {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    pricing::spawn_background_price_sync(get_db_path());
     tauri::Builder::default()
+        .setup(|app| {
+            let db_path = init_db_path(app);
+            pricing::spawn_background_price_sync(db_path);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_random_card,
             commands::open_external_url,
@@ -1256,4 +1776,165 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db_conn() -> Connection {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("guppylm_cards.db");
+        open_db_at(&path).expect("unpacked resources/guppylm_cards.db should exist for tests")
+    }
+
+    fn count_matching(conn: &Connection, filter: &CardFilter) -> i64 {
+        let (where_sql, params) = build_filter_where(filter);
+        let sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
+        conn.query_row(&sql, params_from_iter(params), |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn test_unicode_search_case_insensitive() {
+        let conn = test_db_conn();
+        for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
+            let res = search_cards_in_conn(&conn, q, None).unwrap();
+            assert_eq!(res.len(), 60, "expected 60 capped results for {}", q);
+        }
+        let oak_lower = search_cards_in_conn(&conn, "професор дуб", None).unwrap();
+        let oak_title = search_cards_in_conn(&conn, "Професор Дуб", None).unwrap();
+        assert!(!oak_lower.is_empty());
+        assert_eq!(oak_lower.len(), oak_title.len());
+
+        let char_upper = search_cards_in_conn(&conn, "ЧАРІЗ", None).unwrap();
+        let char_lower = search_cards_in_conn(&conn, "чаріз", None).unwrap();
+        assert!(char_upper.len() >= 19);
+        assert_eq!(char_upper.len(), char_lower.len());
+    }
+
+    #[test]
+    fn test_filter_rules_counts() {
+        let conn = test_db_conn();
+
+        let mut f_ability = CardFilter::default();
+        f_ability.game_rules = vec!["Покемони зі Здібністю (Ability)".to_string()];
+        let ab_cnt = count_matching(&conn, &f_ability);
+        assert!(ab_cnt > 2500, "expected >2500 ability cards, got {}", ab_cnt);
+
+        let mut f_sup = CardFilter::default();
+        f_sup.game_rules = vec!["Тренери: Підтримка (Supporter, 1 за хід)".to_string()];
+        let sup_cnt = count_matching(&conn, &f_sup);
+        assert!(sup_cnt > 1000, "expected >1000 supporters, got {}", sup_cnt);
+
+        let mut f_stad = CardFilter::default();
+        f_stad.game_rules = vec!["Тренери: Стадіони (Stadium)".to_string()];
+        let stad_cnt = count_matching(&conn, &f_stad);
+        assert!(stad_cnt > 80, "expected >80 stadiums, got {}", stad_cnt);
+
+        let mut f_unlim = CardFilter::default();
+        f_unlim.legalities = vec!["Unlimited (Без обмежень)".to_string()];
+        let unlim_cnt = count_matching(&conn, &f_unlim);
+        assert_eq!(unlim_cnt, 20635, "all cards should be allowed in Unlimited");
+    }
+
+    #[test]
+    fn test_generate_deck_invariants() {
+        let conn = test_db_conn();
+
+        // Standard 60
+        let std_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "standard".to_string(),
+                element: Some("Вогонь".to_string()),
+                year_from: Some(2024),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(std_deck.total_cards, 60);
+        let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
+        assert_eq!(std_sum, 60);
+        for e in std_deck.entries.iter().filter(|e| e.category != "energy") {
+            assert!(e.count <= 4, "Standard copy limit exceeded for {}", e.name_en);
+        }
+
+        // GLC 60 mono-element singleton, 0 Rule Box
+        let glc_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "glc".to_string(),
+                element: Some("Вода".to_string()),
+                year_from: Some(2011),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(glc_deck.total_cards, 60);
+        for e in glc_deck.entries.iter().filter(|e| e.category != "energy") {
+            assert_eq!(e.count, 1, "GLC must be singleton for {}", e.name_en);
+            if e.category == "pokemon" {
+                assert_eq!(e.element, "Вода", "GLC must be mono-element: {}", e.name_en);
+            }
+        }
+
+        // Pre-release 40
+        let pre_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "prerelease".to_string(),
+                element: Some("Трава".to_string()),
+                year_from: Some(2024),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(pre_deck.total_cards, 40);
+
+        // Dragon uses real Basic Energy, NOT Double Colorless Energy
+        let drg_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "standard".to_string(),
+                element: Some("Дракон".to_string()),
+                year_from: Some(2024),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(drg_deck.total_cards, 60);
+        for e in drg_deck.entries.iter().filter(|e| e.category == "energy") {
+            assert!(
+                !e.name_en.to_lowercase().contains("double colorless"),
+                "Dragon deck must use real Basic Energy, got {}",
+                e.name_en
+            );
+        }
+    }
+
+    #[test]
+    fn test_offline_cache_extract_set_and_num() {
+        assert_eq!(
+            offline_cache::extract_set_and_num("bw10-29", "bw10", "29/101"),
+            Some(("bw10".to_string(), "29".to_string()))
+        );
+        assert_eq!(
+            offline_cache::extract_set_and_num("zsv10pt5-153", "zsv10pt5", "153/86"),
+            Some(("zsv10pt5".to_string(), "153".to_string()))
+        );
+        assert_eq!(
+            offline_cache::extract_set_and_num("sv3pt5-151", "sv3pt5", "151"),
+            Some(("sv3pt5".to_string(), "151".to_string()))
+        );
+    }
 }
