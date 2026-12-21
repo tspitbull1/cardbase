@@ -1,7 +1,12 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { getCurrentWindow as tauriGetCurrentWindow } from "@tauri-apps/api/window";
+import {
+  getCurrentWindow as tauriGetCurrentWindow,
+  LogicalSize,
+} from "@tauri-apps/api/window";
 
-const isTauriEnv =
+export { LogicalSize };
+
+export const isTauriEnv =
   typeof window !== "undefined" &&
   Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__);
 
@@ -88,13 +93,217 @@ function toPokemonCard(row: any, favs: Set<string>) {
   };
 }
 
+function safeParseJson<T>(raw: unknown, fallback: T): T {
+  if (!raw) return fallback;
+  if (typeof raw === "object") return raw as T;
+  try {
+    return JSON.parse(String(raw)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function isPokemonCard(c: any): boolean {
+  return c.supertype === "Покемон" || c.supertype === "Pokémon";
+}
+
+function isTrainerCard(c: any): boolean {
+  return c.supertype === "Тренер" || c.supertype === "Trainer";
+}
+
+function isEnergyCard(c: any): boolean {
+  return c.supertype === "Енергія" || c.supertype === "Energy";
+}
+
+function isLegalityAllowed(c: any, format: "standard" | "expanded" | "unlimited"): boolean {
+  const leg = safeParseJson<Record<string, any>>(c.legalities_json, {});
+  const isTruthy = (v: any) => v === true || String(v).toLowerCase() === "legal";
+  if (format === "unlimited") {
+    if ("unlimited" in leg) {
+      return isTruthy(leg.unlimited);
+    }
+    // Вінтажні карти (Base Set тощо) без ключа "unlimited" у JSON легальні в Unlimited
+    return true;
+  }
+  return isTruthy(leg[format]);
+}
+
+function isRuleBoxCard(c: any): boolean {
+  const nameEn = String(c.name_en || "").trim().toLowerCase();
+  const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
+  const subEn = String(c.card_subtype_en || "").trim().toLowerCase();
+  const stage = String(c.stage || "").trim().toLowerCase();
+  const rules = String(c.rules_summary || "").toLowerCase();
+
+  if (
+    nameEn.endsWith(" ex") ||
+    nameEn.endsWith("-ex") ||
+    nameEn.endsWith("-gx") ||
+    nameEn.endsWith(" gx") ||
+    nameEn.endsWith(" v") ||
+    nameEn.endsWith(" vmax") ||
+    nameEn.endsWith(" vstar") ||
+    nameEn.includes("tag team") ||
+    nameEn.startsWith("radiant ") ||
+    nameEn.includes("prism star") ||
+    nameEn.includes("◇") ||
+    nameEn.includes("v-union") ||
+    nameEn.includes("lv.x") ||
+    nameEn.includes(" break")
+  ) {
+    return true;
+  }
+
+  if (["ex", "gx", "v", "vmax", "vstar", "mega", "tag team"].includes(subUa)) {
+    return true;
+  }
+
+  if (
+    subEn.includes("ace spec") ||
+    subEn.includes("prism star") ||
+    subEn.includes("vmax") ||
+    subEn.includes("vstar") ||
+    subEn.includes("gx") ||
+    subEn.includes("mega")
+  ) {
+    return true;
+  }
+
+  if (
+    stage.includes("vmax") ||
+    stage.includes("vstar") ||
+    stage.includes("mega") ||
+    stage.includes("lv.x") ||
+    stage.includes("break") ||
+    stage.includes("v-union") ||
+    stage.includes("legend")
+  ) {
+    return true;
+  }
+
+  if (
+    rules.includes("ace spec") ||
+    rules.includes("prism star") ||
+    rules.includes("radiant")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function isMultiPrizeCard(c: any): boolean {
+  if (!isPokemonCard(c)) return false;
+  const nameEn = String(c.name_en || "").trim().toLowerCase();
+  const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
+  const stage = String(c.stage || "").trim().toLowerCase();
+  return (
+    nameEn.endsWith(" ex") ||
+    nameEn.endsWith("-ex") ||
+    nameEn.endsWith("-gx") ||
+    nameEn.endsWith(" gx") ||
+    nameEn.endsWith(" v") ||
+    nameEn.endsWith(" vmax") ||
+    nameEn.endsWith(" vstar") ||
+    nameEn.includes("tag team") ||
+    ["ex", "gx", "v", "vmax", "vstar", "mega", "tag team"].includes(subUa) ||
+    stage.includes("vmax") ||
+    stage.includes("vstar") ||
+    stage.includes("v-union") ||
+    stage.includes("legend")
+  );
+}
+
+function isOnePerDeckFlags(c: any): { isRadiant: boolean; isAceSpec: boolean; isPrism: boolean; isGoldStar: boolean } {
+  const nameEn = String(c.name_en || "").trim().toLowerCase();
+  const subEn = String(c.card_subtype_en || "").trim().toLowerCase();
+  const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
+  const rules = String(c.rules_summary || "").toLowerCase();
+
+  const isRadiant = nameEn.startsWith("radiant ") || rules.includes("radiant");
+  const isAceSpec = subEn.includes("ace spec") || subUa.includes("ace spec") || rules.includes("ace spec");
+  const isPrism = subEn.includes("prism star") || nameEn.includes("◇") || nameEn.includes("prism star") || rules.includes("prism star");
+  const isGoldStar = nameEn.includes("☆") || nameEn.includes("★") || nameEn.startsWith("shining ");
+  return { isRadiant, isAceSpec, isPrism, isGoldStar };
+}
+
+function isSupporterTrainer(c: any): boolean {
+  if (!isTrainerCard(c)) return false;
+  const sub = `${c.card_subtype_en || ""} ${c.card_subtype_ua || ""}`.toLowerCase();
+  const rules = String(c.rules_summary || "").toLowerCase();
+  return (
+    sub.includes("supporter") ||
+    sub.includes("підтримк") ||
+    rules.includes("supporter") ||
+    rules.includes("підтримк") ||
+    rules.includes("лише 1 карт") ||
+    rules.includes("лише одну карт")
+  );
+}
+
+function isStadiumTrainer(c: any): boolean {
+  if (!isTrainerCard(c)) return false;
+  const sub = `${c.card_subtype_en || ""} ${c.card_subtype_ua || ""}`.toLowerCase();
+  const rules = String(c.rules_summary || "").toLowerCase();
+  return (
+    sub.includes("stadium") ||
+    sub.includes("стадіон") ||
+    rules.includes("stadium") ||
+    rules.includes("стадіон")
+  );
+}
+
+function isToolOrItemTrainer(c: any): boolean {
+  if (!isTrainerCard(c)) return false;
+  if (isSupporterTrainer(c) || isStadiumTrainer(c)) return false;
+  return true;
+}
+
+function matchesGameRule(c: any, rule: string): boolean {
+  const rules = String(c.rules_summary || "").toLowerCase();
+  switch (rule) {
+    case "Формат GLC (без Rule Box)":
+      return !isRuleBoxCard(c);
+    case "Звичайні (1 приз, без Rule Box)":
+      return isPokemonCard(c) && !isRuleBoxCard(c);
+    case "Мульти-призові (2–3 карти призу: ex/V/GX)":
+      return isMultiPrizeCard(c);
+    case "Ліміт 1 на колоду (ACE SPEC / Radiant / Prism)": {
+      const f = isOnePerDeckFlags(c);
+      return f.isRadiant || f.isAceSpec || f.isPrism;
+    }
+    case "Покемони зі Здібністю (Ability)":
+      return (
+        isPokemonCard(c) &&
+        (rules.includes("здатність:") ||
+          rules.includes("здібність:") ||
+          rules.includes("ability:") ||
+          rules.includes("poké-power") ||
+          rules.includes("poké-body"))
+      );
+    case "Безкоштовний відступ (Retreat = 0)": {
+      if (!isPokemonCard(c)) return false;
+      const r = String(c.retreat_cost ?? "").trim();
+      return r !== "" && Number(r) === 0;
+    }
+    case "Тренери: Підтримка (Supporter, 1 за хід)":
+      return isSupporterTrainer(c);
+    case "Тренери: Предмети та Інструменти (без ліміту)":
+      return isToolOrItemTrainer(c);
+    case "Тренери: Стадіони (Stadium)":
+      return isStadiumTrainer(c);
+    default:
+      return true;
+  }
+}
+
 function matchesFilter(c: any, filter: any, favs: Set<string>): boolean {
   if (!filter) return true;
   if (filter.only_favorites && !favs.has(c.id)) return false;
 
   const ym = String(c.release_date || "").replace(/\//g, "-").slice(0, 7);
-  if (filter.date_from && ym && ym < filter.date_from) return false;
-  if (filter.date_to && ym && ym > filter.date_to) return false;
+  if (filter.date_from && (!ym || ym < filter.date_from)) return false;
+  if (filter.date_to && (!ym || ym > filter.date_to)) return false;
 
   if (filter.sets?.length) {
     const s = c.set_name_ua || c.set_name_en || "";
@@ -118,14 +327,15 @@ function matchesFilter(c: any, filter: any, favs: Set<string>): boolean {
 
   if (filter.dex_number) {
     const cleanDex = String(filter.dex_number).trim().replace(/^#/, "");
-    if (cleanDex) {
-      const dexStr = String(c.pokedex_numbers_json || "");
-      if (!dexStr.includes(cleanDex)) return false;
+    if (cleanDex && /^\d+$/.test(cleanDex)) {
+      const targetNum = Number(cleanDex);
+      const dexArr = safeParseJson<number[]>(c.pokedex_numbers_json, []);
+      if (!Array.isArray(dexArr) || !dexArr.includes(targetNum)) return false;
     }
   }
 
   if (filter.variants?.length) {
-    const vJson = String(c.variants_json || "");
+    const vars = safeParseJson<Record<string, any>>(c.variants_json, {});
     const map: Record<string, string> = {
       "Normal (Звичайна)": "normal",
       "Holo (Голографічна)": "holo",
@@ -135,22 +345,26 @@ function matchesFilter(c: any, filter: any, favs: Set<string>): boolean {
     };
     const ok = filter.variants.some((v: string) => {
       const key = map[v];
-      return key && vJson.includes(`"${key}": true`);
+      return Boolean(key && vars[key] === true);
     });
     if (!ok) return false;
   }
 
   if (filter.legalities?.length) {
-    const lJson = String(c.legalities_json || "").toLowerCase();
-    const map: Record<string, string> = {
+    const map: Record<string, "standard" | "expanded" | "unlimited"> = {
       "Standard (Стандарт)": "standard",
       "Expanded (Розширений)": "expanded",
       "Unlimited (Без обмежень)": "unlimited",
     };
     const ok = filter.legalities.some((l: string) => {
       const key = map[l];
-      return key && (lJson.includes(`"${key}": true`) || lJson.includes(`"${key}": "legal"`));
+      return Boolean(key && isLegalityAllowed(c, key));
     });
+    if (!ok) return false;
+  }
+
+  if (filter.game_rules?.length) {
+    const ok = filter.game_rules.some((rule: string) => matchesGameRule(c, rule));
     if (!ok) return false;
   }
 
@@ -176,6 +390,403 @@ function sortCards(list: any[], sortBy?: string | null): any[] {
     default:
       return copy;
   }
+}
+
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function orderCandidates(pool: any[], favs: Set<string>, preferFavorites: boolean): any[] {
+  if (!preferFavorites || favs.size === 0) {
+    return shuffleInPlace([...pool]);
+  }
+  const favItems: any[] = [];
+  const otherItems: any[] = [];
+  for (const c of pool) {
+    if (favs.has(c.id)) favItems.push(c);
+    else otherItems.push(c);
+  }
+  shuffleInPlace(favItems);
+  shuffleInPlace(otherItems);
+  return [...favItems, ...otherItems];
+}
+
+function getCardYear(c: any): number {
+  const rd = String(c.release_date || "").slice(0, 4);
+  const parsed = parseInt(rd, 10);
+  if (parsed > 1990) return parsed;
+  const ry = Number(c.release_year || 0);
+  return ry > 1990 ? ry : 2000;
+}
+
+function formatSetInfo(c: any): string {
+  const setName = c.set_name_ua || c.set_name_en || c.set_id || "";
+  const num = c.card_number ? `#${c.card_number}` : "";
+  return [setName, num].filter(Boolean).join(" ").trim() || c.id;
+}
+
+export interface DeckGenRequest {
+  mode_id?: string;
+  element?: string;
+  elements?: string[];
+  year_from?: number | null;
+  year_to?: number | null;
+  archetype?: string;
+  prefer_favorites?: boolean;
+}
+
+export interface DeckEntry {
+  card_id: string;
+  count: number;
+  name_uk: string;
+  name_en: string;
+  category: "pokemon" | "trainer" | "energy";
+  subtype: string;
+  element: string;
+  set_info: string;
+}
+
+export interface GeneratedDeckResult {
+  mode_id: string;
+  total_cards: number;
+  pokemon_count: number;
+  trainer_count: number;
+  energy_count: number;
+  chosen_element: string;
+  entries: DeckEntry[];
+}
+
+export function buildWebDeck(
+  cards: any[],
+  req: DeckGenRequest,
+  favs: Set<string>
+): GeneratedDeckResult {
+  const mode = String(req.mode_id || "standard").toLowerCase();
+  const targetTotal = mode === "prerelease" ? 40 : 60;
+  const isGlc = mode === "glc";
+  const maxCopiesDefault = isGlc ? 1 : mode === "prerelease" ? 6 : 4;
+  const archetype = String(req.archetype || "balanced").toLowerCase();
+  const preferFavorites = Boolean(req.prefer_favorites);
+
+  let targetPoke = 15;
+  let targetTrainer = 31;
+  if (mode === "prerelease") {
+    targetPoke = 14;
+    targetTrainer = 12;
+  } else if (archetype === "aggro") {
+    targetPoke = 18;
+    targetTrainer = 28;
+  } else if (archetype === "evolution") {
+    targetPoke = 18;
+    targetTrainer = 30;
+  }
+
+  let chosenElem = String(req.element || req.elements?.[0] || "").trim();
+  if (!chosenElem || chosenElem === "auto") {
+    const elemPool = [
+      "Вогонь",
+      "Вода",
+      "Трава",
+      "Електрика",
+      "Психіка",
+      "Бій",
+      "Темрява",
+      "Метал",
+    ];
+    chosenElem = elemPool[Math.floor(Math.random() * elemPool.length)];
+  }
+
+  const forbidRuleBox = isGlc || archetype === "no_rulebox" || mode === "prerelease";
+  const yearFrom = req.year_from && req.year_from > 1990 ? Number(req.year_from) : null;
+  const yearTo = req.year_to && req.year_to > 1990 ? Number(req.year_to) : null;
+
+  const matchesFormat = (c: any): boolean => {
+    if (mode === "standard" || mode === "prerelease") {
+      if (!isLegalityAllowed(c, "standard")) return false;
+    } else if (mode === "expanded" || mode === "glc") {
+      if (!isLegalityAllowed(c, "expanded")) return false;
+    }
+    if (forbidRuleBox && isRuleBoxCard(c)) return false;
+    return true;
+  };
+
+  const matchesYear = (c: any): boolean => {
+    const y = getCardYear(c);
+    if (yearFrom && y < yearFrom) return false;
+    if (yearTo && y > yearTo) return false;
+    return true;
+  };
+
+  const formatPool = cards.filter(matchesFormat);
+  const commonPool = formatPool.filter(matchesYear);
+
+  const entries: DeckEntry[] = [];
+  const nameCounts = new Map<string, number>();
+  let aceSpecUsed = false;
+  let radiantUsed = false;
+  let goldStarUsed = false;
+  const prismUsed = new Set<string>();
+
+  const addCardsFromPool = (
+    pool: any[],
+    needed: number,
+    category: "pokemon" | "trainer" | "energy",
+    preferredCopies: number
+  ): number => {
+    if (needed <= 0 || pool.length === 0) return 0;
+    let added = 0;
+    const ordered = orderCandidates(pool, favs, preferFavorites);
+
+    for (const c of ordered) {
+      if (added >= needed) break;
+      const normName = String(c.name_en || c.name_uk || "").trim().toLowerCase();
+      if (!normName) continue;
+
+      const flags = isOnePerDeckFlags(c);
+      if (flags.isRadiant && radiantUsed) continue;
+      if (flags.isAceSpec && aceSpecUsed) continue;
+      if (flags.isPrism && prismUsed.has(normName)) continue;
+      if (mode === "unlimited" && flags.isGoldStar && goldStarUsed) continue;
+
+      const isSingleLimit =
+        flags.isRadiant ||
+        flags.isAceSpec ||
+        flags.isPrism ||
+        (mode === "unlimited" && flags.isGoldStar);
+      const maxForCard = isSingleLimit ? 1 : maxCopiesDefault;
+      const curCnt = nameCounts.get(normName) || 0;
+      if (curCnt >= maxForCard) continue;
+
+      const remSlot = maxForCard - curCnt;
+      const remNeed = needed - added;
+      const take = Math.max(1, Math.min(preferredCopies, remSlot, remNeed));
+
+      if (flags.isRadiant) radiantUsed = true;
+      if (flags.isAceSpec) aceSpecUsed = true;
+      if (flags.isPrism) prismUsed.add(normName);
+      if (mode === "unlimited" && flags.isGoldStar) goldStarUsed = true;
+
+      nameCounts.set(normName, curCnt + take);
+
+      const existing = entries.find((e) => e.card_id === c.id);
+      if (existing) {
+        existing.count += take;
+      } else {
+        const fallbackSubtype =
+          category === "trainer"
+            ? isSupporterTrainer(c)
+              ? "Підтримка (Supporter)"
+              : isStadiumTrainer(c)
+                ? "Стадіон (Stadium)"
+                : "Предмет / Інструмент"
+            : String(c.stage || c.card_subtype_ua || c.card_subtype_en || "Базова");
+        entries.push({
+          card_id: c.id,
+          count: take,
+          name_uk: c.name_uk || c.name_ua || c.name_en || c.id,
+          name_en: c.name_en || c.id,
+          category,
+          subtype: fallbackSubtype,
+          element: c.primary_element || chosenElem,
+          set_info: formatSetInfo(c),
+        });
+      }
+      added += take;
+    }
+
+    return added;
+  };
+
+  // 1. ДОБИРАЄМО ПОКЕМОНІВ
+  const isBasicStage = (c: any) =>
+    c.stage === "Базова стадія" || (!c.stage && !c.evolves_from);
+  const evoStages = new Set([
+    "Стадія 1",
+    "Стадія 2",
+    "VMAX",
+    "VSTAR",
+    "Мега-еволюція (MEGA)",
+  ]);
+
+  const basicTarget =
+    archetype === "aggro"
+      ? Math.floor((targetPoke * 2) / 3)
+      : Math.floor(targetPoke / 2);
+  const copiesPoke = isGlc ? 1 : 2;
+
+  const elemPokemon = commonPool.filter(
+    (c) => isPokemonCard(c) && c.primary_element === chosenElem
+  );
+  const basicPool = elemPokemon.filter(isBasicStage);
+  const evoPool = elemPokemon.filter((c) => evoStages.has(c.stage));
+
+  let pokeAdded = addCardsFromPool(basicPool, basicTarget, "pokemon", copiesPoke);
+  if (pokeAdded < targetPoke) {
+    pokeAdded += addCardsFromPool(evoPool, targetPoke - pokeAdded, "pokemon", copiesPoke);
+  }
+  if (pokeAdded < targetPoke) {
+    pokeAdded += addCardsFromPool(elemPokemon, targetPoke - pokeAdded, "pokemon", copiesPoke);
+  }
+  // Якщо вузький діапазон років не дав достатньо Покемонів обраної стихії — розширюємо в межах формату
+  if (pokeAdded < targetPoke) {
+    const formatElemPokemon = formatPool.filter(
+      (c) => isPokemonCard(c) && c.primary_element === chosenElem
+    );
+    pokeAdded += addCardsFromPool(
+      formatElemPokemon.filter(isBasicStage),
+      Math.max(0, basicTarget - pokeAdded),
+      "pokemon",
+      copiesPoke
+    );
+    if (pokeAdded < targetPoke) {
+      pokeAdded += addCardsFromPool(
+        formatElemPokemon,
+        targetPoke - pokeAdded,
+        "pokemon",
+        copiesPoke
+      );
+    }
+  }
+  // Для не-GLC режимів можемо добрати Безбарвних (Colorless) Покемонів
+  if (pokeAdded < targetPoke && !isGlc) {
+    const colorlessCommon = commonPool.filter(
+      (c) => isPokemonCard(c) && c.primary_element === "Безбарвний"
+    );
+    pokeAdded += addCardsFromPool(
+      colorlessCommon,
+      targetPoke - pokeAdded,
+      "pokemon",
+      copiesPoke
+    );
+    if (pokeAdded < targetPoke) {
+      const colorlessFormat = formatPool.filter(
+        (c) => isPokemonCard(c) && c.primary_element === "Безбарвний"
+      );
+      pokeAdded += addCardsFromPool(
+        colorlessFormat,
+        targetPoke - pokeAdded,
+        "pokemon",
+        copiesPoke
+      );
+    }
+  }
+
+  // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ (Supporter, Item, Tool, Stadium)
+  const copiesTrainer = isGlc ? 1 : 2;
+  const supNeed = Math.floor(targetTrainer / 3);
+  const itemNeed = targetTrainer - supNeed;
+
+  const commonTrainers = commonPool.filter(isTrainerCard);
+  let trAdded = addCardsFromPool(
+    commonTrainers.filter(isSupporterTrainer),
+    supNeed,
+    "trainer",
+    copiesTrainer
+  );
+  trAdded += addCardsFromPool(
+    commonTrainers.filter((c) => !isSupporterTrainer(c)),
+    itemNeed,
+    "trainer",
+    copiesTrainer
+  );
+  if (trAdded < targetTrainer) {
+    trAdded += addCardsFromPool(
+      commonTrainers,
+      targetTrainer - trAdded,
+      "trainer",
+      copiesTrainer
+    );
+  }
+  // Резерв у межах формату (якщо обрано дуже вузькі роки)
+  if (trAdded < targetTrainer) {
+    const formatTrainers = formatPool.filter(isTrainerCard);
+    trAdded += addCardsFromPool(
+      formatTrainers,
+      targetTrainer - trAdded,
+      "trainer",
+      copiesTrainer
+    );
+  }
+  // Останній резерв базових Тренерів (без Rule Box якщо заборонено)
+  if (trAdded < targetTrainer) {
+    const allTrainers = cards.filter(
+      (c) => isTrainerCard(c) && (!forbidRuleBox || !isRuleBoxCard(c))
+    );
+    trAdded += addCardsFromPool(
+      allTrainers,
+      targetTrainer - trAdded,
+      "trainer",
+      copiesTrainer
+    );
+  }
+
+  // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (рівно до 60 або 40 карток — базові Енергії без ліміту 4 копій)
+  const energyNeed = Math.max(0, targetTotal - (pokeAdded + trAdded));
+  const elemToEn: Record<string, string> = {
+    "Вогонь": "fire",
+    "Вода": "water",
+    "Трава": "grass",
+    "Електрика": "lightning",
+    "Психіка": "psychic",
+    "Бій": "fighting",
+    "Темрява": "darkness",
+    "Метал": "metal",
+    "Фея": "fairy",
+  };
+  const elemEn = elemToEn[chosenElem] || "fire";
+  const exactBasicRegex = new RegExp(`^(basic\\s+)?${elemEn}\\s+energy$`, "i");
+  const anyBasicRegex = /^(basic\s+)?(fire|water|grass|lightning|psychic|fighting|darkness|metal)\s+energy$/i;
+
+  const pickBasicEnergy = (pool: any[], regex: RegExp): any | null => {
+    const matches = pool.filter(
+      (c) => isEnergyCard(c) && regex.test(String(c.name_en || "").trim())
+    );
+    if (matches.length === 0) return null;
+    const prefBasic = matches.filter((c) =>
+      String(c.name_en || "").trim().toLowerCase().startsWith("basic ")
+    );
+    const src = prefBasic.length > 0 ? prefBasic : matches;
+    return src[Math.floor(Math.random() * src.length)];
+  };
+
+  let enAdded = 0;
+  if (energyNeed > 0) {
+    const primaryEnergy =
+      pickBasicEnergy(commonPool, exactBasicRegex) ||
+      pickBasicEnergy(formatPool, exactBasicRegex) ||
+      pickBasicEnergy(cards, exactBasicRegex) ||
+      pickBasicEnergy(formatPool, anyBasicRegex) ||
+      pickBasicEnergy(cards, anyBasicRegex) ||
+      cards.find(isEnergyCard);
+
+    if (primaryEnergy) {
+      entries.push({
+        card_id: primaryEnergy.id,
+        count: energyNeed,
+        name_uk: primaryEnergy.name_uk || primaryEnergy.name_ua || primaryEnergy.name_en || "Базова Енергія",
+        name_en: primaryEnergy.name_en || "Basic Energy",
+        category: "energy",
+        subtype: "Базова Енергія",
+        element: chosenElem,
+        set_info: formatSetInfo(primaryEnergy),
+      });
+      enAdded = energyNeed;
+    }
+  }
+
+  return {
+    mode_id: mode,
+    total_cards: pokeAdded + trAdded + enAdded,
+    pokemon_count: pokeAdded,
+    trainer_count: trAdded,
+    energy_count: enAdded,
+    chosen_element: chosenElem,
+    entries,
+  };
 }
 
 export async function invoke<T = any>(cmd: string, args: Record<string, any> = {}): Promise<T> {
@@ -235,26 +846,32 @@ export async function invoke<T = any>(cmd: string, args: Record<string, any> = {
     case "search_cards": {
       const q = String(args.query || "").trim().toLowerCase();
       const filter = args.filter || null;
-      if (!q) return [] as unknown as T;
-      const hits = cards
-        .filter((c) => {
-          if (filter && !matchesFilter(c, filter, favs)) return false;
-          const ua = (c.name_uk || c.name_ua || "").toLowerCase();
-          const en = (c.name_en || "").toLowerCase();
-          const id = (c.id || "").toLowerCase();
-          const num = String(c.card_number || "").toLowerCase();
-          return ua.includes(q) || en.includes(q) || id.includes(q) || num === q;
-        })
-        .slice(0, 50)
-        .map((c) => {
-          const ua = c.name_uk || c.name_ua || c.name_en || c.id;
-          const en = c.name_en ? ` (${c.name_en})` : "";
-          const set = c.set_name_ua || c.set_name_en || c.set_id || "";
-          return {
-            id: c.id,
-            label: `${ua}${en} — ${set} [${c.id}]`,
-          };
-        });
+      if (!q && !filter) return [] as unknown as T;
+
+      let matched = cards.filter((c) => {
+        if (filter && !matchesFilter(c, filter, favs)) return false;
+        if (!q) return true;
+        const ua = String(c.name_uk || c.name_ua || "").toLowerCase();
+        const en = String(c.name_en || "").toLowerCase();
+        const id = String(c.id || "").toLowerCase();
+        const num = String(c.card_number || "").toLowerCase();
+        return ua.includes(q) || en.includes(q) || id.includes(q) || num.includes(q);
+      });
+
+      if (filter?.sort_by) {
+        matched = sortCards(matched, filter.sort_by);
+      }
+
+      const hits = matched.slice(0, 60).map((c) => {
+        const star = favs.has(c.id) ? "⭐ " : "";
+        const ua = c.name_uk || c.name_ua || c.name_en || c.id;
+        const en = c.name_en && c.name_en !== ua ? ` (${c.name_en})` : "";
+        const num = c.card_number && c.card_number !== "None" ? ` #${c.card_number}` : "";
+        return {
+          id: c.id,
+          label: `${star}${ua}${en}${num} [${c.id}]`,
+        };
+      });
       return hits as unknown as T;
     }
 
@@ -318,80 +935,54 @@ export async function invoke<T = any>(cmd: string, args: Record<string, any> = {
       const cur = cards.find((c) => c.id === id);
       if (!cur || !cur.name_en) return [] as unknown as T;
 
+      const formatEvo = (card: any) => {
+        const uk = card.name_uk || card.name_ua || card.name_en;
+        const en = card.name_en || "";
+        return en && uk.toLowerCase() !== en.toLowerCase() ? `${uk} (${en})` : uk;
+      };
+
       const names: string[] = [];
       let prevName = cur.evolves_from;
-      const visited = new Set<string>([cur.name_en]);
+      const visited = new Set<string>([String(cur.name_en).toLowerCase()]);
 
-      while (prevName && !visited.has(prevName)) {
-        visited.add(prevName);
-        const prevCard = cards.find((c) => c.name_en === prevName);
-        const label = prevCard ? `${prevCard.name_uk || prevCard.name_ua || prevCard.name_en} (${prevCard.name_en})` : prevName;
-        names.unshift(label);
+      let backSteps = 0;
+      while (prevName && backSteps < 4) {
+        const key = String(prevName).trim().toLowerCase();
+        if (!key || visited.has(key)) break;
+        visited.add(key);
+        const prevCard = cards.find(
+          (c) => String(c.name_en || "").toLowerCase() === key
+        );
+        names.unshift(prevCard ? formatEvo(prevCard) : String(prevName).trim());
         prevName = prevCard?.evolves_from || null;
+        backSteps += 1;
       }
 
-      names.push(`${cur.name_uk || cur.name_ua || cur.name_en} (${cur.name_en})`);
+      names.push(formatEvo(cur));
 
-      let nextCard = cards.find((c) => c.evolves_from === cur.name_en && !visited.has(c.name_en));
-      while (nextCard) {
-        visited.add(nextCard.name_en);
-        names.push(`${nextCard.name_uk || nextCard.name_ua || nextCard.name_en} (${nextCard.name_en})`);
-        nextCard = cards.find((c) => c.evolves_from === nextCard.name_en && !visited.has(c.name_en));
+      let nextTarget = String(cur.name_en).toLowerCase();
+      let fwdSteps = 0;
+      while (fwdSteps < 4) {
+        const nextCard = cards.find(
+          (c) =>
+            isPokemonCard(c) &&
+            String(c.evolves_from || "").trim().toLowerCase() === nextTarget &&
+            !visited.has(String(c.name_en || "").toLowerCase())
+        );
+        if (!nextCard) break;
+        const key = String(nextCard.name_en).toLowerCase();
+        visited.add(key);
+        names.push(formatEvo(nextCard));
+        nextTarget = key;
+        fwdSteps += 1;
       }
 
       return (names.length > 1 ? names : []) as unknown as T;
     }
 
     case "generate_deck": {
-      const req = args.req || args;
-      const elements: string[] = req.elements || [];
-      const pokemons = cards.filter(
-        (c) =>
-          (c.supertype === "Покемон" || c.supertype === "Pokémon") &&
-          (elements.length === 0 || elements.includes(c.primary_element))
-      );
-      const trainers = cards.filter(
-        (c) => c.supertype === "Тренер" || c.supertype === "Trainer"
-      );
-      const energies = cards.filter(
-        (c) =>
-          (c.supertype === "Енергія" || c.supertype === "Energy") &&
-          (elements.length === 0 || elements.includes(c.primary_element))
-      );
-
-      const pick = (pool: any[], n: number) => {
-        const res: any[] = [];
-        const src = pool.length > 0 ? pool : cards;
-        for (let i = 0; i < n; i++) {
-          const item = src[Math.floor(Math.random() * src.length)];
-          res.push({
-            id: item.id,
-            name_uk: item.name_uk || item.name_ua || item.name_en,
-            name_en: item.name_en,
-            supertype: item.supertype,
-            count: 1,
-            price_uah: Number(item.price_estimate_2026_uah || 0),
-          });
-        }
-        return res;
-      };
-
-      const deckCards = [
-        ...pick(pokemons, 20),
-        ...pick(trainers, 26),
-        ...pick(energies, 14),
-      ];
-      const totalPriceUah = Math.round(
-        deckCards.reduce((sum, x) => sum + x.price_uah, 0) * 100
-      ) / 100;
-
-      return {
-        title: `Веб-колода (${elements.join(", ") || "Змішана"})`,
-        cards: deckCards,
-        total_cards: deckCards.length,
-        total_price_uah: totalPriceUah,
-        strategy_notes: "Зібрано автоматично у веб-версії GuppyCard Widget.",
-      } as unknown as T;
+      const req: DeckGenRequest = args.req || args || {};
+      return buildWebDeck(cards, req, favs) as unknown as T;
     }
 
     case "open_external_url": {
@@ -399,12 +990,40 @@ export async function invoke<T = any>(cmd: string, args: Record<string, any> = {
       return undefined as T;
     }
 
-    case "get_offline_cache_stats":
+    case "get_offline_cache_stats": {
+      let usedBytes = 0;
+      try {
+        if (navigator.storage?.estimate) {
+          const est = await navigator.storage.estimate();
+          usedBytes = est.usage || 0;
+        }
+      } catch {}
       return {
         cached_count: cards.length,
+        total_cards: cards.length,
         total_count: cards.length,
+        used_bytes: usedBytes,
+        est_std_bytes: Math.round(cards.length * 190 * 1024),
+        est_hd_bytes: Math.round(cards.length * 430 * 1024),
         is_downloading: false,
+        status_msg: "Веб-версія: каталог у браузері (PWA-кеш), зображення підвантажуються автоматично",
+        cache_path: "PWA CacheStorage (для повного офлайн-архіву на диск — десктопна версія)",
       } as unknown as T;
+    }
+
+    case "start_offline_download":
+    case "stop_offline_download":
+      return undefined as T;
+
+    case "clear_offline_cache": {
+      try {
+        if ("caches" in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch {}
+      return undefined as T;
+    }
 
     case "get_cached_card_image":
       return null as unknown as T;
@@ -437,18 +1056,16 @@ export function getCurrentWindow() {
         await document.exitFullscreen().catch(() => {});
       }
     },
+    toggleMaximize: async () => {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      } else {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      }
+    },
     close: async () => {
       window.close();
     },
   };
 }
 
-
-export class LogicalSize {
-  width: number;
-  height: number;
-  constructor(width: number, height: number) {
-    this.width = width;
-    this.height = height;
-  }
-}
