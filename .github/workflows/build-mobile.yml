@@ -1,0 +1,240 @@
+name: Build Mobile Apps (Android Native, Android Tauri & iOS)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/build-mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-native:
+    name: Variant B — Android Native Kotlin (APK + Widget + Live Wallpaper)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Prepare Android Release Keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="${RUNNER_TEMP}/guppy-release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "signed_mode=release" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore "$KS_PATH" -storetype PKCS12 \
+              -alias guppycard-ci -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass guppycard-ci-pass -keypass guppycard-ci-pass \
+              -dname "CN=GuppyCard CI, OU=Cardbase, O=tspitbull1, C=UA"
+            echo "signed_mode=ci-test" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=guppycard-ci-pass" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=guppycard-ci" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=guppycard-ci-pass" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run Kotlin unit tests & build Release APK
+        working-directory: mobile/android-native
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || env.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || env.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || env.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle testDebugUnitTest assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
+          ls -lh "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
+
+      - name: Upload Native Android APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuppyCard-Native-Android-APK
+          path: ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.apk
+
+      - name: Attach Native Android APK to Release v0.1.0
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk" --clobber
+
+  android-tauri:
+    name: Variant A — Android Tauri v2 (3D PixiJS + Deck Builder + Widget + Wallpaper)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Rust stable + Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: tauri-android
+
+      - name: Configure Android SDK & NDK
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Initialize Tauri Android & inject Widget + Live Wallpaper
+        run: |
+          npx tauri android init --ci
+          python3 mobile/tauri-android-extras/inject_widget_and_wallpaper.py
+
+      - name: Build Tauri Android APK (arm64)
+        run: |
+          npx tauri android build --apk true --target aarch64 --config src-tauri/tauri.android.conf.json
+
+      - name: Sign Tauri Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found Tauri APK: $RAW_APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          ALIGNED="${RUNNER_TEMP}/tauri-aligned.apk"
+          SIGNED="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
+
+          KS_PATH="${RUNNER_TEMP}/guppy-tauri.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="$ANDROID_KEY_PASSWORD"
+          else
+            keytool -genkeypair -v -keystore "$KS_PATH" -storetype PKCS12 \
+              -alias guppycard-ci -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass guppycard-ci-pass -keypass guppycard-ci-pass \
+              -dname "CN=GuppyCard CI, OU=Cardbase, O=tspitbull1, C=UA"
+            KS_PASS="guppycard-ci-pass"
+            KEY_ALIAS="guppycard-ci"
+            KEY_PASS="guppycard-ci-pass"
+          fi
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS_PATH" \
+            --ks-pass "pass:$KS_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$SIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" verify "$SIGNED"
+          ls -lh "$SIGNED"
+
+      - name: Upload Tauri Android APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuppyCard-Tauri-Android-APK
+          path: ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.apk
+
+      - name: Attach Tauri Android APK to Release v0.1.0
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk" --clobber
+
+  ios-native:
+    name: iOS Native SwiftUI + WidgetKit (Home & Lock Screen + Shortcuts)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: mobile/ios-native
+        run: xcodegen generate
+
+      - name: Build iOS App + WidgetKit Extension (Device arm64 unsigned verification)
+        working-directory: mobile/ios-native
+        run: |
+          xcodebuild \
+            -project GuppyCardiOS.xcodeproj \
+            -scheme GuppyCardApp \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA (unsigned for AltStore/SideStore/Xcode)
+        working-directory: mobile/ios-native
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/GuppyCardApp.app"
+          test -d "$APP_PATH"
+          mkdir -p "${RUNNER_TEMP}/ipa_stage/Payload"
+          cp -R "$APP_PATH" "${RUNNER_TEMP}/ipa_stage/Payload/"
+          (cd "${RUNNER_TEMP}/ipa_stage" && zip -qry "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa" Payload)
+          ls -lh "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa"
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuppyCard-iOS-IPA
+          path: ${{ runner.temp }}/GuppyCard-iOS-v0.1.0-unsigned.ipa
+
+      - name: Attach iOS unsigned IPA to Release v0.1.0
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa" --clobber

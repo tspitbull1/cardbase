@@ -10,6 +10,7 @@ on:
       - 'CHANGELOG.md'
       - 'CONTRIBUTING.md'
       - 'docs/**'
+      - 'mobile/**'
       - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 

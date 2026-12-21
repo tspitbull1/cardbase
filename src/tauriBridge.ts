@@ -137,13 +137,29 @@ async function loadWebCards(): Promise<any[]> {
       cards = cached;
     } else {
       const base = (import.meta as any).env?.BASE_URL || "./";
-      const gzResp = await fetch(`${base}cards_web.json.gz?v=${WEB_CATALOG_VERSION}`);
-      if (gzResp.ok) {
-        cards = await decodeCatalogResponse(gzResp);
-      } else {
+      const candidates = [
+        `${base}cards_web.json.gz?v=${WEB_CATALOG_VERSION}`,
+        `https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=${WEB_CATALOG_VERSION}`,
+      ];
+      let loaded: any[] | null = null;
+      for (const url of candidates) {
+        try {
+          const gzResp = await fetch(url);
+          if (gzResp.ok) {
+            loaded = await decodeCatalogResponse(gzResp);
+            break;
+          }
+        } catch {
+          // try next source
+        }
+      }
+      if (!loaded) {
         const plainResp = await fetch(`${base}cards_web.json?v=${WEB_CATALOG_VERSION}`);
         if (!plainResp.ok) throw new Error("Не вдалося завантажити веб-каталог карток");
-        cards = await plainResp.json();
+        const plainCards: any[] = await plainResp.json();
+        cards = plainCards;
+      } else {
+        cards = loaded;
       }
       // Зберігаємо розпакований каталог в IndexedDB для миттєвого повторного старту
       writeCatalogToIdb(cards).catch(() => {});
@@ -898,7 +914,15 @@ export function buildWebDeck(
 
 export async function invoke<T = any>(cmd: string, args: Record<string, any> = {}): Promise<T> {
   if (isTauriEnv) {
-    return tauriInvoke<T>(cmd, args);
+    try {
+      return await tauriInvoke<T>(cmd, args);
+    } catch (err: any) {
+      const msg = String(err?.message || err || "");
+      if (!msg.includes("LOCAL_DB_NOT_INSTALLED")) {
+        throw err;
+      }
+      // У Tauri Mobile в онлайн-режимі (поки локальна SQLite не завантажена) працюємо через стиснутий веб-каталог
+    }
   }
 
   const cards = await loadWebCards();

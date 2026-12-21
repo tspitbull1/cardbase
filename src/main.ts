@@ -2372,9 +2372,17 @@ document.addEventListener("click", async (e) => {
     panel.style.cssText = "margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.35); font-size:12px; color:#e2e8f0;";
     panel.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="color:#38bdf8;">${isTauriEnv ? "💾 Офлайн-база зображень на диску" : "💾 Офлайн-кеш веб-версії (PWA)"}</strong>
+        <strong style="color:#38bdf8;">${isTauriEnv ? "💾 База даних та офлайн-кеш зображень" : "💾 Офлайн-кеш веб-версії (PWA)"}</strong>
         <button type="button" id="offline-panel-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:13px;">✕</button>
       </div>
+      ${isTauriEnv ? `
+      <div id="local-sqlite-box" style="margin-bottom:10px; padding:8px 10px; border-radius:8px; background:rgba(30,41,59,0.7); border:1px solid rgba(148,163,184,0.2);">
+        <div id="local-sqlite-status" style="margin-bottom:6px; color:#e2e8f0;">Перевірка режиму бази...</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button type="button" id="btn-download-sqlite" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Скачати БД на пристрій (7.8 МБ)</button>
+          <button type="button" id="btn-delete-sqlite" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(120,53,15,0.35); color:#fde68a; display:none;">🌐 Видалити БД (Онлайн-режим)</button>
+        </div>
+      </div>` : ""}
       <div id="offline-stats-text" style="color:#cbd5e1; line-height:1.45; margin-bottom:8px;">Завантаження статистики...</div>
       <div style="width:100%; height:7px; background:rgba(51,65,85,0.8); border-radius:4px; overflow:hidden; margin-bottom:10px;">
         <div id="offline-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg,#0284c7,#38bdf8); transition:width 0.3s;"></div>
@@ -2384,7 +2392,7 @@ document.addEventListener("click", async (e) => {
           <input type="checkbox" id="offline-hd-toggle" /> HD якість (~8.6 ГБ замість ~3.8 ГБ)
         </label>` : ""}
         <div style="margin-left:auto; display:flex; gap:6px;">
-          ${isTauriEnv ? `<button type="button" id="offline-start-btn" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Завантажити</button>
+          ${isTauriEnv ? `<button type="button" id="offline-start-btn" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Завантажити картинки</button>
           <button type="button" id="offline-stop-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(120,53,15,0.4); color:#fcd34d; display:none;">⏸️ Зупинити</button>` : ""}
           <button type="button" id="offline-clear-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(239,68,68,0.4); background:rgba(127,29,29,0.4); color:#fca5a5;">🗑️ Очистити кеш</button>
         </div>
@@ -2393,6 +2401,27 @@ document.addEventListener("click", async (e) => {
     modalContent.prepend(panel);
 
     panel.querySelector("#offline-panel-close")?.addEventListener("click", () => panel?.remove());
+    panel.querySelector("#btn-download-sqlite")?.addEventListener("click", async () => {
+      const stEl = document.getElementById("local-sqlite-status");
+      const dlBtn = document.getElementById("btn-download-sqlite") as HTMLButtonElement | null;
+      if (stEl) stEl.textContent = "⏳ Завантаження та розпакування guppylm_cards.db.gz (7.8 МБ)...";
+      if (dlBtn) dlBtn.disabled = true;
+      try {
+        await invoke("download_local_database");
+      } catch (err) {
+        if (stEl) stEl.textContent = `❌ Помилка: ${err}`;
+      } finally {
+        if (dlBtn) dlBtn.disabled = false;
+        refreshStats();
+      }
+    });
+    panel.querySelector("#btn-delete-sqlite")?.addEventListener("click", async () => {
+      try {
+        await invoke("delete_local_database");
+      } finally {
+        refreshStats();
+      }
+    });
     panel.querySelector("#offline-start-btn")?.addEventListener("click", async () => {
       const hd = (document.getElementById("offline-hd-toggle") as HTMLInputElement)?.checked || false;
       await invoke("start_offline_download", { hd });
@@ -2411,6 +2440,26 @@ document.addEventListener("click", async (e) => {
 
   const refreshStats = async () => {
     try {
+      if (isTauriEnv) {
+        try {
+          const dbSt = await invoke<any>("get_db_status");
+          const stEl = document.getElementById("local-sqlite-status");
+          const dlBtn = document.getElementById("btn-download-sqlite") as HTMLButtonElement | null;
+          const delBtn = document.getElementById("btn-delete-sqlite") as HTMLButtonElement | null;
+          if (stEl && dbSt) {
+            if (dbSt.local_db_ready) {
+              stEl.innerHTML = `Режим БД: <b style="color:#34d399;">💾 Локальна SQLite</b> (${fmtBytes(dbSt.local_db_bytes)}, ${Number(dbSt.card_count || 0).toLocaleString("uk-UA")} карток)`;
+              if (dlBtn) dlBtn.textContent = "🔄 Оновити локальну БД";
+              if (delBtn) delBtn.style.display = "inline-block";
+            } else {
+              stEl.innerHTML = `Режим БД: <b style="color:#38bdf8;">🌐 Онлайн-каталог</b> (4.65 МБ, локальна SQLite не встановлена)`;
+              if (dlBtn) dlBtn.textContent = "⬇️ Скачати БД на пристрій (7.8 МБ)";
+              if (delBtn) delBtn.style.display = "none";
+            }
+          }
+        } catch {}
+      }
+
       const s = await invoke<any>("get_offline_cache_stats");
       const cachedCount = Number(s?.cached_count ?? 0);
       const totalCards = Number(s?.total_cards ?? s?.total_count ?? 0);

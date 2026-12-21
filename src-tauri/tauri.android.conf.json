@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "resources": []
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "GuppyCard Widget",
+        "width": 412,
+        "height": 915,
+        "resizable": true,
+        "transparent": false,
+        "decorations": true,
+        "alwaysOnTop": false
+      }
+    ]
+  }
+}

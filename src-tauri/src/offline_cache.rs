@@ -3,13 +3,23 @@ use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
+static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn init_cache_dir(dir: PathBuf) {
+    let _ = fs::create_dir_all(&dir);
+    let _ = CACHE_DIR.set(dir);
+}
 
 pub fn get_cache_dir() -> PathBuf {
+    if let Some(dir) = CACHE_DIR.get() {
+        let _ = fs::create_dir_all(dir);
+        return dir.clone();
+    }
     let base = dirs_next_fallback();
     let dir = base.join("cards_cache");
     let _ = fs::create_dir_all(&dir);

@@ -30,6 +30,19 @@ impl DbState {
         }
         f(guard.as_ref().unwrap())
     }
+
+    pub fn reset(&self) {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct DbStatus {
+    pub local_db_ready: bool,
+    pub local_db_bytes: u64,
+    pub db_path: String,
+    pub card_count: i64,
 }
 
 const CARD_SELECT_COLS: &str = "id, name_en, name_uk, set_id, supertype, hp, types, attacks_json, \
@@ -159,7 +172,17 @@ fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
     }
 }
 
+fn is_valid_db_file(path: &Path) -> bool {
+    path.is_file()
+        && fs::metadata(path)
+            .map(|m| m.len() > 4096)
+            .unwrap_or(false)
+}
+
 fn configure_db_once(db_path: &Path) {
+    if !is_valid_db_file(db_path) {
+        return;
+    }
     if let Ok(conn) = Connection::open(db_path) {
         let _ = conn.busy_timeout(Duration::from_secs(5));
         let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
@@ -175,7 +198,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
     let resolved = (|| {
         if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
             let p = PathBuf::from(env_path.trim());
-            if !p.as_os_str().is_empty() && p.is_file() {
+            if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
                 return p;
             }
         }
@@ -194,7 +217,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
                 .map(|m| format!("{}-{}", m.len(), env!("CARGO_PKG_VERSION")))
                 .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
 
-            if !user_db.exists() {
+            if !is_valid_db_file(&user_db) {
                 if fs::create_dir_all(&user_data_dir).is_ok() && fs::copy(bdb, &user_db).is_ok() {
                     let _ = fs::write(&stamp_file, &stamp);
                     return user_db;
@@ -213,9 +236,6 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
             return user_db;
         }
 
-        if user_db.exists() {
-            return user_db;
-        }
         user_db
     })();
 
@@ -230,18 +250,21 @@ fn get_db_path() -> PathBuf {
     }
     if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
         let p = PathBuf::from(env_path.trim());
-        if !p.as_os_str().is_empty() && p.is_file() {
+        if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
             return p;
         }
     }
     let user_db = fallback_user_data_dir().join("guppylm_cards.db");
-    if user_db.is_file() {
+    if is_valid_db_file(&user_db) {
         return user_db;
     }
     find_bundled_db(None).unwrap_or(user_db)
 }
 
 fn open_db_at(path: &Path) -> Result<Connection, String> {
+    if !is_valid_db_file(path) {
+        return Err("LOCAL_DB_NOT_INSTALLED".to_string());
+    }
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
     conn.busy_timeout(Duration::from_secs(5))
         .map_err(|e| e.to_string())?;
@@ -1590,42 +1613,51 @@ mod commands {
 
     #[tauri::command]
     pub fn set_window_always_on_top(window: tauri::Window, pinned: bool) -> Result<bool, String> {
-        window.set_always_on_top(pinned).map_err(|e| e.to_string())?;
-
-        #[cfg(target_os = "linux")]
+        #[cfg(mobile)]
         {
-            let is_wayland = std::env::var("XDG_SESSION_TYPE")
-                .map(|v| v.eq_ignore_ascii_case("wayland"))
-                .unwrap_or(false);
-            let has_display = std::env::var("DISPLAY")
-                .map(|v| !v.trim().is_empty())
-                .unwrap_or(false);
+            let _ = (window, pinned);
+            return Ok(false);
+        }
 
-            if !is_wayland && has_display {
-                let action = if pinned { "add,above" } else { "remove,above" };
-                let my_pid = std::process::id().to_string();
-                if let Ok(out) = std::process::Command::new("wmctrl").arg("-lp").output() {
-                    let stdout = String::from_utf8_lossy(&out.stdout);
-                    for line in stdout.lines() {
-                        let parts: Vec<&str> = line.split_whitespace().collect();
-                        if parts.len() >= 3 && parts[2] == my_pid {
-                            let win_id = parts[0];
-                            let _ = std::process::Command::new("wmctrl")
-                                .args(["-i", "-r", win_id, "-b", action])
-                                .output();
+        #[cfg(desktop)]
+        {
+            window.set_always_on_top(pinned).map_err(|e| e.to_string())?;
+
+            #[cfg(target_os = "linux")]
+            {
+                let is_wayland = std::env::var("XDG_SESSION_TYPE")
+                    .map(|v| v.eq_ignore_ascii_case("wayland"))
+                    .unwrap_or(false);
+                let has_display = std::env::var("DISPLAY")
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+
+                if !is_wayland && has_display {
+                    let action = if pinned { "add,above" } else { "remove,above" };
+                    let my_pid = std::process::id().to_string();
+                    if let Ok(out) = std::process::Command::new("wmctrl").arg("-lp").output() {
+                        let stdout = String::from_utf8_lossy(&out.stdout);
+                        for line in stdout.lines() {
+                            let parts: Vec<&str> = line.split_whitespace().collect();
+                            if parts.len() >= 3 && parts[2] == my_pid {
+                                let win_id = parts[0];
+                                let _ = std::process::Command::new("wmctrl")
+                                    .args(["-i", "-r", win_id, "-b", action])
+                                    .output();
+                            }
                         }
                     }
+                    let _ = std::process::Command::new("wmctrl")
+                        .args(["-r", "GuppyCard Widget", "-b", action])
+                        .output();
                 }
-                let _ = std::process::Command::new("wmctrl")
-                    .args(["-r", "GuppyCard Widget", "-b", action])
-                    .output();
             }
-        }
 
-        if pinned {
-            let _ = window.set_focus();
+            if pinned {
+                let _ = window.set_focus();
+            }
+            Ok(pinned)
         }
-        Ok(pinned)
     }
 
     #[tauri::command]
@@ -1726,6 +1758,93 @@ mod commands {
     }
 
     #[tauri::command]
+    pub fn get_db_status() -> DbStatus {
+        let db_path = get_db_path();
+        let ready = is_valid_db_file(&db_path);
+        let bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+        let card_count = if ready {
+            open_db_at(&db_path)
+                .ok()
+                .and_then(|c| c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0)).ok())
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        DbStatus {
+            local_db_ready: ready && card_count > 0,
+            local_db_bytes: bytes,
+            db_path: db_path.to_string_lossy().to_string(),
+            card_count,
+        }
+    }
+
+    #[tauri::command]
+    pub async fn download_local_database(
+        state: tauri::State<'_, DbState>,
+    ) -> Result<DbStatus, String> {
+        let db_path = get_db_path();
+        if let Some(parent) = db_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let url = "https://raw.githubusercontent.com/tspitbull1/cardbase/main/src-tauri/resources/guppylm_cards.db.gz";
+        let client = reqwest::Client::builder()
+            .user_agent("GuppyCardWidget/0.1")
+            .timeout(Duration::from_secs(120))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("Помилка завантаження БД: HTTP {}", resp.status()));
+        }
+        let gz_bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        let tmp_path = db_path.with_extension("db.tmp");
+        let existing_favs = if is_valid_db_file(&db_path) {
+            read_existing_favorites(&db_path)
+        } else {
+            Vec::new()
+        };
+
+        let tmp_clone = tmp_path.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            use std::io::Read;
+            let mut decoder = flate2::read::GzDecoder::new(&gz_bytes[..]);
+            let mut out = fs::File::create(&tmp_clone).map_err(|e| e.to_string())?;
+            let mut buf = [0u8; 65536];
+            loop {
+                let n = decoder.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+
+        state.reset();
+        let _ = fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = fs::remove_file(db_path.with_extension("db-shm"));
+        fs::rename(&tmp_path, &db_path).map_err(|e| e.to_string())?;
+        configure_db_once(&db_path);
+        restore_favorites(&db_path, &existing_favs);
+        Ok(get_db_status())
+    }
+
+    #[tauri::command]
+    pub fn delete_local_database(state: tauri::State<'_, DbState>) -> Result<DbStatus, String> {
+        state.reset();
+        let db_path = get_db_path();
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = fs::remove_file(db_path.with_extension("db-shm"));
+        if let Some(parent) = db_path.parent() {
+            let _ = fs::remove_file(parent.join(".guppy_db_stamp"));
+        }
+        Ok(get_db_status())
+    }
+
+    #[tauri::command]
     pub fn get_offline_cache_stats() -> offline_cache::OfflineCacheStats {
         offline_cache::compute_stats(&get_db_path())
     }
@@ -1797,6 +1916,10 @@ mod commands {
                 .spawn()
                 .map_err(|e| e.to_string())?;
         }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            return Err("OPEN_IN_WEBVIEW_FALLBACK".to_string());
+        }
         Ok(())
     }
 }
@@ -1806,9 +1929,14 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let db_path = init_db_path(app);
+            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                offline_cache::init_cache_dir(cache_dir.join("cards_cache"));
+            }
             let conn = open_db_at(&db_path).ok();
             app.manage(DbState::new(conn));
-            pricing::spawn_background_price_sync(db_path);
+            if is_valid_db_file(&db_path) {
+                pricing::spawn_background_price_sync(db_path);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1822,6 +1950,9 @@ pub fn run() {
             commands::get_evolution_chain,
             commands::generate_deck,
             commands::set_window_always_on_top,
+            commands::get_db_status,
+            commands::download_local_database,
+            commands::delete_local_database,
             commands::get_offline_cache_stats,
             commands::start_offline_download,
             commands::stop_offline_download,
