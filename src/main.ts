@@ -291,25 +291,31 @@ async function initGuppyViewer() {
   const loadTexture = (src: string): Promise<Texture> => {
     return new Promise((resolve) => {
       let finalSrc = src.trim();
-      if (!finalSrc.startsWith('data:') && !finalSrc.startsWith('http') && !finalSrc.startsWith('/') && !finalSrc.startsWith('asset:')) {
+      if (!finalSrc.startsWith("data:") && !finalSrc.startsWith("http") && !finalSrc.startsWith("/") && !finalSrc.startsWith("asset:")) {
         finalSrc = `data:image/png;base64,${finalSrc}`;
-      } else if (finalSrc.startsWith('/')) {
-        // Локальний шлях до файлу перетворюємо на tauri asset url
-        finalSrc = `https://asset.localhost${finalSrc}`;
       }
 
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        const tex = Texture.from(img);
-        tex.source.scaleMode = 'linear';
-        resolve(tex);
+      let triedFallback = false;
+      const tryLoad = (url: string) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          const tex = Texture.from(img);
+          tex.source.scaleMode = "linear";
+          resolve(tex);
+        };
+        img.onerror = (e) => {
+          if (!triedFallback && url.includes("_hires.png")) {
+            triedFallback = true;
+            tryLoad(url.replace("_hires.png", ".png"));
+            return;
+          }
+          console.warn("Помилка завантаження текстури:", e);
+          resolve(Texture.EMPTY);
+        };
+        img.src = url;
       };
-      img.onerror = (e) => {
-        console.warn("Помилка завантаження текстури:", e);
-        resolve(Texture.EMPTY);
-      };
-      img.src = finalSrc;
+      tryLoad(finalSrc);
     });
   };
 
@@ -362,7 +368,7 @@ async function initGuppyViewer() {
     const subtypeUa = cleanVal(meta["card_subtype_ua"]);
 
     let badgesHtml = "";
-    if (hpRaw) badgesHtml += `<span class="stat-badge hp">${hpRaw} HP</span>`;
+    if (hpRaw && hpRaw !== "0") badgesHtml += `<span class="stat-badge hp">${hpRaw} HP</span>`;
     if (typesRaw) badgesHtml += `<span class="stat-badge type">${typesRaw}</span>`;
     if (subtypeUa) badgesHtml += `<span class="stat-badge subtype">${subtypeUa}</span>`;
 
@@ -1235,16 +1241,30 @@ async function initGuppyViewer() {
       // 7. Деталізовані ринкові ціни по варіантах друку
       try {
         const prc = JSON.parse(String(meta["prices_detailed_json"] || "{}"));
+        const root = prc.tcgdex_pricing || prc;
         const priceLines: string[] = [];
-        if (prc.tcgplayer && typeof prc.tcgplayer === "object") {
-          for (const [vKey, vObj] of Object.entries(prc.tcgplayer as Record<string, any>)) {
-            const mkt = vObj?.market ?? vObj?.mid ?? vObj?.low;
-            if (mkt) priceLines.push(`TCGplayer (${vKey}): $${Number(mkt).toFixed(2)}`);
+        if (root.tcgplayer && typeof root.tcgplayer === "object") {
+          for (const [vKey, vObj] of Object.entries(root.tcgplayer as Record<string, any>)) {
+            const mkt =
+              vObj?.market ??
+              vObj?.marketPrice ??
+              vObj?.mid ??
+              vObj?.midPrice ??
+              vObj?.low ??
+              vObj?.lowPrice;
+            if (mkt && Number(mkt) > 0) {
+              priceLines.push(`TCGplayer (${vKey}): $${Number(mkt).toFixed(2)}`);
+            }
           }
         }
-        if (prc.cardmarket && typeof prc.cardmarket === "object") {
-          const avg = prc.cardmarket.averageSellPrice || prc.cardmarket.trendPrice;
-          if (avg) priceLines.push(`Cardmarket (середня): €${Number(avg).toFixed(2)}`);
+        if (root.cardmarket && typeof root.cardmarket === "object") {
+          const avg = root.cardmarket.averageSellPrice ?? root.cardmarket.avg;
+          const trend = root.cardmarket.trendPrice ?? root.cardmarket.trend;
+          if (avg && Number(avg) > 0) {
+            priceLines.push(`Cardmarket (середня): €${Number(avg).toFixed(2)}`);
+          } else if (trend && Number(trend) > 0) {
+            priceLines.push(`Cardmarket (тренд): €${Number(trend).toFixed(2)}`);
+          }
         }
         if (priceLines.length > 0) {
           extraKnowledgeHtml += `
@@ -1263,168 +1283,8 @@ async function initGuppyViewer() {
     modal.classList.remove("hidden");
   });
 
-  // ==========================================
-  // СИСТЕМА UNDO
-  // ==========================================
-  interface UndoRecord {
-    x: number;
-    y: number;
-    scaleX: number;
-    scaleY: number;
-  }
-  const undoList: UndoRecord[] = [];
-  const pushUndo = () => {
-    undoList.push({ x: cardRoot.x, y: cardRoot.y, scaleX: cardRoot.scale.x, scaleY: cardRoot.scale.y });
-    if (undoList.length > 30) undoList.shift();
-  };
-
-  const applyUndo = () => {
-    if (undoList.length === 0) return;
-    const prev = undoList.pop()!;
-    cardRoot.x = prev.x;
-    cardRoot.y = prev.y;
-    cardRoot.scale.x = (prev.scaleX) * (cardRoot.scale.y / (Math.abs(cardRoot.scale.y) || 1)) * Math.abs(cardRoot.scale.y);
-    cardRoot.scale.y = prev.scaleY;
-    alignTranslationUnderCard();
-    updateGizmoBox();
-  };
-
-  window.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      applyUndo();
-    }
-  });
-
-  // ==========================================
-  // РЕЖИМИ: РОЗСТАВИТИ (GIZMO) ТА ПРАВКА (AI)
-  // ==========================================
-  let isMoveMode = false;
-  let isInspectMode = false;
-  const gizmo = document.getElementById("gizmo-overlay")!;
-  
-  const btnToolsToggle = document.getElementById("btn-tools-toggle");
-  const toolsMenu = document.getElementById("tools-menu");
-
-  const updateGizmoBox = () => {
-    if (!isMoveMode) {
-      gizmo.classList.add("hidden");
-      return;
-    }
-    const w = CARD_W * cardRoot.scale.x;
-    const h = CARD_H * cardRoot.scale.y;
-    gizmo.style.left = `${cardRoot.x - w / 2}px`;
-    gizmo.style.top = `${cardRoot.y - h / 2}px`;
-    gizmo.style.width = `${w}px`;
-    gizmo.style.height = `${h}px`;
-    gizmo.classList.remove("hidden");
-  };
-
-  btnToolsToggle?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    toolsMenu?.classList.toggle("hidden");
-  });
-
-  document.addEventListener("click", (e) => {
-    if (!toolsMenu?.classList.contains("hidden") && !(e.target as HTMLElement).closest(".tools-dropdown-container")) {
-      toolsMenu?.classList.add("hidden");
-    }
-  });
-
-  // 1. Центр
-  document.getElementById("btn-reset-layout")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    resetToCenter();
-    updateGizmoBox();
-    toolsMenu?.classList.add("hidden");
-  });
-
-  // 2. Відміна
-  document.getElementById("btn-undo")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    applyUndo();
-    toolsMenu?.classList.add("hidden");
-  });
-
-  // 3. Розставити
-  const btnFreeMove = document.getElementById("btn-free-move")!;
-  btnFreeMove.addEventListener("click", (e) => {
-    e.stopPropagation();
-    isMoveMode = !isMoveMode;
-    toolsMenu?.classList.add("hidden");
-
-    if (isMoveMode) {
-      if (isInspectMode) {
-        isInspectMode = false;
-        document.body.style.cursor = "default";
-
-      }
-      btnToolsToggle!.style.borderColor = "#f59e0b";
-      btnToolsToggle!.style.boxShadow = "0 0 10px #f59e0b";
-      btnFreeMove.innerText = "💾 Закріпити";
-      updateGizmoBox();
-    } else {
-      btnToolsToggle!.style.borderColor = "";
-      btnToolsToggle!.style.boxShadow = "";
-      btnFreeMove.innerText = "🔀 Розставити";
-      gizmo.classList.add("hidden");
-    }
-  });
-
-  // 4. Правка (AI)
-  const btnInspect = document.getElementById("btn-inspect")!;
-  btnInspect.addEventListener("click", (e) => {
-    e.stopPropagation();
-    isInspectMode = !isInspectMode;
-    toolsMenu?.classList.add("hidden");
-
-    if (isInspectMode) {
-      if (isMoveMode) {
-        isMoveMode = false;
-        gizmo.classList.add("hidden");
-      }
-      btnToolsToggle!.style.borderColor = "#f43f5e";
-      btnToolsToggle!.style.boxShadow = "#0 0 10px #f43f5e";
-      document.body.style.cursor = "crosshair";
-      btnInspect.innerText = "🔴 Вибір елемента...";
-    } else {
-      btnToolsToggle!.style.borderColor = "";
-      btnToolsToggle!.style.boxShadow = "";
-      document.body.style.cursor = "default";
-      btnInspect.innerText = "🛠️ Правка (AI)";
-
-    }
-  });
-
-
-
-  // Взаємодія з карткою в режимах
-  let isCardDragging = false;
-  let isGizmoResizing = false;
-  let gStartX = 0;
-  let gStartY = 0;
-  let origX = 0;
-  let origY = 0;
-  let origW = 0;
-
-  cardRoot.on("pointerdown", (e) => {
-    if (isInspectMode) {
-
-      document.getElementById("ai-target-tag")!.innerText = "Виділено: #card-canvas";
-      return;
-    }
-
-    if (isMoveMode) {
-      pushUndo();
-      isCardDragging = true;
-      gStartX = e.global.x;
-      gStartY = e.global.y;
-      origX = cardRoot.x;
-      origY = cardRoot.y;
-      return;
-    }
-
-    // Flip
+  // Переворот картки по кліку
+  cardRoot.on("pointerdown", () => {
     if (isFlipping) return;
     isFlipping = true;
     gsap.to(cardRoot.scale, {
@@ -1438,61 +1298,14 @@ async function initGuppyViewer() {
           x: cardRoot.scale.y,
           duration: 0.22,
           ease: "back.out(1.4)",
-          onComplete: () => { isFlipping = false; alignTranslationUnderCard(); }
+          onComplete: () => {
+            isFlipping = false;
+            alignTranslationUnderCard();
+          },
         });
-      }
+      },
     });
   });
-
-  const handleBR = gizmo.querySelector(".gizmo-handle.br") as HTMLElement;
-  handleBR?.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    pushUndo();
-    isGizmoResizing = true;
-    gStartX = e.clientX;
-    origW = CARD_W * cardRoot.scale.x;
-  });
-
-  window.addEventListener("mousemove", (e) => {
-    if (isCardDragging) {
-      const dx = e.clientX - gStartX;
-      const dy = e.clientY - gStartY;
-      cardRoot.x = origX + dx;
-      cardRoot.y = origY + dy;
-      alignTranslationUnderCard();
-      updateGizmoBox();
-    } else if (isGizmoResizing) {
-      const dx = e.clientX - gStartX;
-      const newW = Math.max(140, origW + dx);
-      cardRoot.scale.set(newW / CARD_W);
-      alignTranslationUnderCard();
-      updateGizmoBox();
-    }
-  });
-
-  window.addEventListener("mouseup", () => {
-    isCardDragging = false;
-    isGizmoResizing = false;
-  });
-
-  // Клік у режимі інспектора
-  document.addEventListener("click", (e) => {
-    if (!isInspectMode) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("#ai-inspector-panel") || target.closest(".tools-dropdown-container")) return;
-
-    e.preventDefault();
-    e.stopPropagation();
-
-    let selector = target.tagName.toLowerCase();
-    if (target.id) selector = `#${target.id}`;
-    else if (target.classList.length > 0) selector = `.${target.classList[0]}`;
-
-    document.getElementById("ai-target-tag")!.innerText = `Виділено: ${selector}`;
-
-    (document.getElementById("ai-prompt-input") as HTMLTextAreaElement)?.focus();
-  }, true);
 
   // ==========================================
   // ПОШУК КАРТОК (БЕЗВІДМОВНИЙ)
