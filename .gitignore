@@ -36,6 +36,3 @@ src-tauri/resources/guppylm_cards.db
 .env
 .env.*
 *.local
-!releases/
-!releases/*.exe
-!releases/*.deb

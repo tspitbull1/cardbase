@@ -287,43 +287,6 @@ body.toolbar-is-hidden #green-bar-toggle {
 }
 .close-btn:hover { background: #ef4444 !important; border-color: #f87171 !important; }
 
-/* Випадаюче меню 🔧 */
-.tools-dropdown-container {
-  display: none;
-  position: relative;
-}
-.tools-popup {
-  position: absolute;
-  top: 32px;
-  right: 0;
-  background: #0f172a;
-  border: 1.5px solid #38bdf8;
-  border-radius: 8px;
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 130px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.9);
-  z-index: 25000;
-}
-.tools-popup.hidden { display: none !important; }
-.tool-menu-item {
-  background: transparent;
-  border: 1px solid transparent;
-  color: #f8fafc;
-  text-align: left;
-  padding: 5px 8px;
-  font-size: 11px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.tool-menu-item:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: #38bdf8;
-  color: #38bdf8;
-}
-
 /* Плашка перекладу картки */
 .translation-overlay {
   position: fixed;
@@ -460,51 +423,6 @@ body.toolbar-is-hidden #green-bar-toggle {
   font-size: 10.5px;
   font-weight: 600;
 }
-
-/* AI Інспектор */
-#ai-inspector-panel {
-  position: fixed;
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-  z-index: 26000;
-  background: #0f172a;
-  border: 1.5px solid #38bdf8;
-  border-radius: 12px;
-  padding: 10px;
-  box-shadow: 0 15px 50px rgba(0,0,0,0.95);
-}
-#ai-inspector-panel.hidden { display: none !important; }
-.ai-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 11px; font-weight: 700; color: #38bdf8; }
-.ai-provider-row { display: flex; gap: 6px; margin-bottom: 6px; }
-#ai-provider-select { background: #1e293b; border: 1px solid rgba(255,255,255,0.2); color: #38bdf8; border-radius: 6px; padding: 4px 6px; font-size: 11px; outline: none; }
-#ai-api-key { flex: 1; background: #1e293b; border: 1px solid rgba(255,255,255,0.2); color: #f8fafc; border-radius: 6px; padding: 4px 6px; font-size: 11px; outline: none; }
-#ai-prompt-input { width: 100%; box-sizing: border-box; background: #1e293b; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 6px; color: #f8fafc; font-size: 11px; resize: vertical; min-height: 48px; outline: none; }
-#ai-apply-btn { margin-top: 6px; width: 100%; background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 6px; font-size: 11px; font-weight: 600; cursor: pointer; }
-#ai-status-text { margin-top: 4px; font-size: 10.5px; color: #94a3b8; text-align: center; }
-
-/* Gizmo */
-#gizmo-overlay {
-  position: fixed;
-  pointer-events: none;
-  border: 2px dashed #f43f5e;
-  z-index: 22000;
-  box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);
-}
-#gizmo-overlay.hidden { display: none !important; }
-.gizmo-handle {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  background: #38bdf8;
-  border: 2px solid #ffffff;
-  border-radius: 3px;
-  pointer-events: auto;
-  box-shadow: 0 0 6px rgba(0,0,0,0.8);
-}
-.gizmo-handle.br { right: -7px; bottom: -7px; cursor: se-resize; }
-.gizmo-handle.r { right: -7px; top: calc(50% - 7px); cursor: e-resize; }
-.gizmo-handle.b { bottom: -7px; left: calc(50% - 7px); cursor: s-resize; }
 
 #canvas-container {
   width: 100vw;

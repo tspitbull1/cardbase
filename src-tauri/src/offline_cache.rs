@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
@@ -24,6 +25,24 @@ fn dirs_next_fallback() -> PathBuf {
         return PathBuf::from(home).join(".local/share/com.guppylm.widget");
     }
     std::env::temp_dir().join("com.guppylm.widget")
+}
+
+/// Resolves `(set_code, card_number)` safely, preferring `id.rsplit_once('-')`
+/// and stripping any trailing `/total` suffix from `card_number`.
+pub fn extract_set_and_num(id: &str, set_id: &str, card_num: &str) -> Option<(String, String)> {
+    if let Some((a, b)) = id.trim().rsplit_once('-') {
+        let s = a.trim();
+        let n = b.split('/').next().unwrap_or("").trim();
+        if !s.is_empty() && !n.is_empty() {
+            return Some((s.to_string(), n.to_string()));
+        }
+    }
+    let s = set_id.trim();
+    let n = card_num.split('/').next().unwrap_or("").trim();
+    if !s.is_empty() && !n.is_empty() {
+        return Some((s.to_string(), n.to_string()));
+    }
+    None
 }
 
 #[derive(Serialize, Clone)]
@@ -53,7 +72,10 @@ pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
         }
     }
     let total_cards = rusqlite::Connection::open(db_path)
-        .and_then(|c| c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, usize>(0)))
+        .and_then(|c| {
+            let _ = c.busy_timeout(Duration::from_secs(5));
+            c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, usize>(0))
+        })
         .unwrap_or(20635);
 
     OfflineCacheStats {
@@ -96,7 +118,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
         let client = match reqwest::Client::builder()
             .user_agent("GuppyCardWidget/0.1")
             .pool_max_idle_per_host(8)
-            .timeout(std::time::Duration::from_secs(20))
+            .timeout(Duration::from_secs(20))
             .build()
         {
             Ok(c) => c,
@@ -111,6 +133,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
 
         let cards: Vec<(String, String, String)> = match rusqlite::Connection::open(&db_path) {
             Ok(conn) => {
+                let _ = conn.busy_timeout(Duration::from_secs(5));
                 let mut stmt = match conn
                     .prepare("SELECT id, COALESCE(set_id,''), COALESCE(card_number,'') FROM cards")
                 {
@@ -165,11 +188,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 continue;
             }
 
-            let (s_part, n_part) = if !set_id.is_empty() && !card_num.is_empty() {
-                (set_id, card_num)
-            } else if let Some((a, b)) = id.split_once('-') {
-                (a.to_string(), b.to_string())
-            } else {
+            let Some((s_part, n_part)) = extract_set_and_num(&id, &set_id, &card_num) else {
                 continue;
             };
 
