@@ -6,12 +6,41 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::Manager;
 
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
 static DEFAULT_BACK_DATA_URL: OnceLock<String> = OnceLock::new();
+
+pub struct DbState(pub Mutex<Option<Connection>>);
+
+impl DbState {
+    pub fn new(conn: Option<Connection>) -> Self {
+        Self(Mutex::new(conn))
+    }
+
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(open_db()?);
+        }
+        f(guard.as_ref().unwrap())
+    }
+}
+
+const CARD_SELECT_COLS: &str = "id, name_en, name_uk, set_id, supertype, hp, types, attacks_json, \
+    rules_summary, layout_id, subtype, is_shiny, release_year, release_date, season_era, \
+    rarity_name, rarity_rate_pct, price_estimate_2026_usd, price_estimate_2026_uah, set_code, \
+    card_number, rarity_percentage, holo_foil_effect, card_subtype, primary_element, \
+    market_price_2026, currency, release_period, set_name, origin_event, set_name_en, \
+    set_name_ua, origin_event_en, origin_event_ua, card_subtype_en, card_subtype_ua, \
+    flavor_text_uk, set_total_cards, rules_fixed, weaknesses_str, resistances_str, \
+    retreat_cost, artist, regulation_mark, is_favorite, pokedex_numbers_json, evolves_from, \
+    stage, level, variants_json, legalities_json, ancient_trait_json, prices_detailed_json";
 
 const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' \
@@ -792,7 +821,7 @@ fn search_cards_in_conn(
 
     let sql = if q_lower.is_empty() {
         format!(
-            "SELECT id, name_en, COALESCE(name_uk, name_ua, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
+            "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
              FROM cards
              WHERE ({})
              ORDER BY {}
@@ -801,7 +830,7 @@ fn search_cards_in_conn(
         )
     } else {
         format!(
-            "SELECT id, name_en, COALESCE(name_uk, name_ua, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
+            "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
              FROM cards
              WHERE ({})
              ORDER BY {}",
@@ -1327,112 +1356,125 @@ mod commands {
     use super::*;
 
     #[tauri::command]
-    pub fn get_random_card(exclude_ids: Option<Vec<String>>) -> Result<PokemonCard, String> {
-        let conn = open_db()?;
-        let excl = exclude_ids.unwrap_or_default();
-        if !excl.is_empty() {
-            let placeholders = vec!["?"; excl.len()].join(", ");
-            let sql = format!(
-                "SELECT * FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                placeholders
-            );
-            let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
-            if let Ok(card) = query_card_by_sql(&conn, &sql, params) {
-                return Ok(card);
-            }
-        }
-        query_card_by_sql(
-            &conn,
-            "SELECT * FROM cards ORDER BY RANDOM() LIMIT 1",
-            Vec::new(),
-        )
-    }
-
-    #[tauri::command]
-    pub fn get_filtered_card(
-        filter: CardFilter,
-        seq_index: usize,
+    pub fn get_random_card(
+        state: tauri::State<'_, DbState>,
         exclude_ids: Option<Vec<String>>,
     ) -> Result<PokemonCard, String> {
-        let conn = open_db()?;
-
-        let (where_sql, mut params) = build_filter_where(&filter);
-        let order_sql = build_order_by(&filter.sort_by);
-
-        if order_sql == "RANDOM()" {
+        state.with_conn(|conn| {
             let excl = exclude_ids.unwrap_or_default();
             if !excl.is_empty() {
                 let placeholders = vec!["?"; excl.len()].join(", ");
-                let sql_excl = format!(
-                    "SELECT * FROM cards WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                    where_sql, placeholders
+                let sql = format!(
+                    "SELECT {} FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                    CARD_SELECT_COLS, placeholders
                 );
-                let mut params_excl = params.clone();
-                for eid in excl {
-                    params_excl.push(SqlValue::Text(eid));
-                }
-                if let Ok(card) = query_card_by_sql(&conn, &sql_excl, params_excl) {
+                let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
+                if let Ok(card) = query_card_by_sql(conn, &sql, params) {
                     return Ok(card);
                 }
             }
             let sql = format!(
-                "SELECT * FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1",
-                where_sql
+                "SELECT {} FROM cards ORDER BY RANDOM() LIMIT 1",
+                CARD_SELECT_COLS
             );
-            query_card_by_sql(&conn, &sql, params)
-        } else {
-            let count_sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
-            let total: usize = conn
-                .query_row(&count_sql, params_from_iter(params.clone()), |row| {
-                    row.get::<_, i64>(0)
-                })
-                .map_err(|e| e.to_string())? as usize;
+            query_card_by_sql(conn, &sql, Vec::new())
+        })
+    }
 
-            if total == 0 {
-                return Err("За заданими фільтрами карток не знайдено".to_string());
+    #[tauri::command]
+    pub fn get_filtered_card(
+        state: tauri::State<'_, DbState>,
+        filter: CardFilter,
+        seq_index: usize,
+        exclude_ids: Option<Vec<String>>,
+    ) -> Result<PokemonCard, String> {
+        state.with_conn(|conn| {
+            let (where_sql, mut params) = build_filter_where(&filter);
+            let order_sql = build_order_by(&filter.sort_by);
+
+            if order_sql == "RANDOM()" {
+                let excl = exclude_ids.unwrap_or_default();
+                if !excl.is_empty() {
+                    let placeholders = vec!["?"; excl.len()].join(", ");
+                    let sql_excl = format!(
+                        "SELECT {} FROM cards WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                        CARD_SELECT_COLS, where_sql, placeholders
+                    );
+                    let mut params_excl = params.clone();
+                    for eid in excl {
+                        params_excl.push(SqlValue::Text(eid));
+                    }
+                    if let Ok(card) = query_card_by_sql(conn, &sql_excl, params_excl) {
+                        return Ok(card);
+                    }
+                }
+                let sql = format!(
+                    "SELECT {} FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1",
+                    CARD_SELECT_COLS, where_sql
+                );
+                query_card_by_sql(conn, &sql, params)
+            } else {
+                let count_sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
+                let total: usize = conn
+                    .query_row(&count_sql, params_from_iter(params.clone()), |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .map_err(|e| e.to_string())? as usize;
+
+                if total == 0 {
+                    return Err("За заданими фільтрами карток не знайдено".to_string());
+                }
+                let offset = seq_index % total;
+                params.push(SqlValue::Integer(offset as i64));
+                let sql = format!(
+                    "SELECT {} FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
+                    CARD_SELECT_COLS, where_sql, order_sql
+                );
+                query_card_by_sql(conn, &sql, params)
             }
-            let offset = seq_index % total;
-            params.push(SqlValue::Integer(offset as i64));
+        })
+    }
+
+    #[tauri::command]
+    pub fn get_card_by_id(
+        state: tauri::State<'_, DbState>,
+        card_id: String,
+    ) -> Result<PokemonCard, String> {
+        state.with_conn(|conn| {
             let sql = format!(
-                "SELECT * FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
-                where_sql, order_sql
+                "SELECT {} FROM cards WHERE id = ?1 LIMIT 1",
+                CARD_SELECT_COLS
             );
-            query_card_by_sql(&conn, &sql, params)
-        }
+            query_card_by_sql(conn, &sql, vec![SqlValue::Text(card_id)])
+        })
     }
 
     #[tauri::command]
-    pub fn get_card_by_id(card_id: String) -> Result<PokemonCard, String> {
-        let conn = open_db()?;
-        query_card_by_sql(
-            &conn,
-            "SELECT * FROM cards WHERE id = ?1 LIMIT 1",
-            vec![SqlValue::Text(card_id)],
-        )
-    }
-
-    #[tauri::command]
-    pub fn toggle_favorite(card_id: String) -> Result<i64, String> {
-        let conn = open_db()?;
-        conn.execute(
-            "UPDATE cards SET is_favorite = CASE WHEN COALESCE(is_favorite, 0) = 1 THEN 0 ELSE 1 END WHERE id = ?1",
-            [&card_id],
-        )
-        .map_err(|e| e.to_string())?;
-
-        let new_val: i64 = conn
-            .query_row(
-                "SELECT COALESCE(is_favorite, 0) FROM cards WHERE id = ?1",
+    pub fn toggle_favorite(
+        state: tauri::State<'_, DbState>,
+        card_id: String,
+    ) -> Result<i64, String> {
+        state.with_conn(|conn| {
+            conn.execute(
+                "UPDATE cards SET is_favorite = CASE WHEN COALESCE(is_favorite, 0) = 1 THEN 0 ELSE 1 END WHERE id = ?1",
                 [&card_id],
-                |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        Ok(new_val)
+
+            let new_val: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(is_favorite, 0) FROM cards WHERE id = ?1",
+                    [&card_id],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(new_val)
+        })
     }
 
     #[tauri::command]
-    pub fn get_filter_options() -> Result<FilterOptions, String> {
-        let conn = open_db()?;
+    pub fn get_filter_options(state: tauri::State<'_, DbState>) -> Result<FilterOptions, String> {
+        state.with_conn(|conn| {
 
         let sets = distinct_strings(
             &conn,
@@ -1534,12 +1576,16 @@ mod commands {
             max_ym,
             favorites_count,
         })
+        })
     }
 
     #[tauri::command]
-    pub fn search_cards(query: String, filter: Option<CardFilter>) -> Result<Vec<SearchItem>, String> {
-        let conn = open_db()?;
-        search_cards_in_conn(&conn, &query, filter)
+    pub fn search_cards(
+        state: tauri::State<'_, DbState>,
+        query: String,
+        filter: Option<CardFilter>,
+    ) -> Result<Vec<SearchItem>, String> {
+        state.with_conn(|conn| search_cards_in_conn(conn, &query, filter))
     }
 
     #[tauri::command]
@@ -1583,94 +1629,100 @@ mod commands {
     }
 
     #[tauri::command]
-    pub fn generate_deck(req: DeckGenRequest) -> Result<GeneratedDeckResult, String> {
-        let conn = open_db()?;
-        generate_deck_in_conn(&conn, req)
+    pub fn generate_deck(
+        state: tauri::State<'_, DbState>,
+        req: DeckGenRequest,
+    ) -> Result<GeneratedDeckResult, String> {
+        state.with_conn(|conn| generate_deck_in_conn(conn, req))
     }
 
     #[tauri::command]
-    pub fn get_evolution_chain(card_id: String) -> Result<Vec<String>, String> {
-        let conn = open_db()?;
-        let row: Option<(String, String, String)> = conn
-            .query_row(
-                "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_ua, name_en, ''), COALESCE(evolves_from, '') FROM cards WHERE id = ?1 LIMIT 1",
-                [&card_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .ok();
-
-        let Some((cur_en, cur_uk, mut prev_en)) = row else {
-            return Ok(Vec::new());
-        };
-        if cur_en.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut chain: Vec<(String, String)> = Vec::new();
-        let mut visited = std::collections::HashSet::new();
-        visited.insert(cur_en.to_lowercase());
-
-        let mut back_steps = 0;
-        while !prev_en.trim().is_empty() && back_steps < 4 {
-            let key = prev_en.trim().to_lowercase();
-            if visited.contains(&key) {
-                break;
-            }
-            visited.insert(key);
-            let prev_row: Option<(String, String, String)> = conn
+    pub fn get_evolution_chain(
+        state: tauri::State<'_, DbState>,
+        card_id: String,
+    ) -> Result<Vec<String>, String> {
+        state.with_conn(|conn| {
+            let row: Option<(String, String, String)> = conn
                 .query_row(
-                    "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_ua, name_en, ''), COALESCE(evolves_from, '') FROM cards WHERE LOWER(name_en) = LOWER(?1) LIMIT 1",
-                    [prev_en.trim()],
+                    "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_en, ''), COALESCE(evolves_from, '') FROM cards WHERE id = ?1 LIMIT 1",
+                    [&card_id],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .ok();
-            if let Some((p_en, p_uk, p_prev)) = prev_row {
-                chain.insert(0, (p_en, p_uk));
-                prev_en = p_prev;
-            } else {
-                chain.insert(0, (prev_en.trim().to_string(), prev_en.trim().to_string()));
-                break;
+
+            let Some((cur_en, cur_uk, mut prev_en)) = row else {
+                return Ok(Vec::new());
+            };
+            if cur_en.is_empty() {
+                return Ok(Vec::new());
             }
-            back_steps += 1;
-        }
 
-        chain.push((cur_en.clone(), cur_uk));
+            let mut chain: Vec<(String, String)> = Vec::new();
+            let mut visited = std::collections::HashSet::new();
+            visited.insert(cur_en.to_lowercase());
 
-        let mut next_target = cur_en;
-        let mut fwd_steps = 0;
-        while fwd_steps < 4 {
-            let next_row: Option<(String, String)> = conn
-                .query_row(
-                    "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_ua, name_en, '') FROM cards WHERE LOWER(evolves_from) = LOWER(?1) AND supertype IN ('Pokémon', 'Покемон') LIMIT 1",
-                    [next_target.trim()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .ok();
-            if let Some((n_en, n_uk)) = next_row {
-                let key = n_en.trim().to_lowercase();
+            let mut back_steps = 0;
+            while !prev_en.trim().is_empty() && back_steps < 4 {
+                let key = prev_en.trim().to_lowercase();
                 if visited.contains(&key) {
                     break;
                 }
                 visited.insert(key);
-                chain.push((n_en.clone(), n_uk));
-                next_target = n_en;
-            } else {
-                break;
-            }
-            fwd_steps += 1;
-        }
-
-        let formatted: Vec<String> = chain
-            .into_iter()
-            .map(|(en, uk)| {
-                if uk.to_lowercase() != en.to_lowercase() {
-                    format!("{} ({})", uk, en)
+                let prev_row: Option<(String, String, String)> = conn
+                    .query_row(
+                        "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_en, ''), COALESCE(evolves_from, '') FROM cards WHERE LOWER(name_en) = LOWER(?1) LIMIT 1",
+                        [prev_en.trim()],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .ok();
+                if let Some((p_en, p_uk, p_prev)) = prev_row {
+                    chain.insert(0, (p_en, p_uk));
+                    prev_en = p_prev;
                 } else {
-                    uk
+                    chain.insert(0, (prev_en.trim().to_string(), prev_en.trim().to_string()));
+                    break;
                 }
-            })
-            .collect();
-        Ok(formatted)
+                back_steps += 1;
+            }
+
+            chain.push((cur_en.clone(), cur_uk));
+
+            let mut next_target = cur_en;
+            let mut fwd_steps = 0;
+            while fwd_steps < 4 {
+                let next_row: Option<(String, String)> = conn
+                    .query_row(
+                        "SELECT COALESCE(name_en, ''), COALESCE(name_uk, name_en, '') FROM cards WHERE LOWER(evolves_from) = LOWER(?1) AND supertype IN ('Pokémon', 'Покемон') LIMIT 1",
+                        [next_target.trim()],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .ok();
+                if let Some((n_en, n_uk)) = next_row {
+                    let key = n_en.trim().to_lowercase();
+                    if visited.contains(&key) {
+                        break;
+                    }
+                    visited.insert(key);
+                    chain.push((n_en.clone(), n_uk));
+                    next_target = n_en;
+                } else {
+                    break;
+                }
+                fwd_steps += 1;
+            }
+
+            let formatted: Vec<String> = chain
+                .into_iter()
+                .map(|(en, uk)| {
+                    if uk.to_lowercase() != en.to_lowercase() {
+                        format!("{} ({})", uk, en)
+                    } else {
+                        uk
+                    }
+                })
+                .collect();
+            Ok(formatted)
+        })
     }
 
     #[tauri::command]
@@ -1754,6 +1806,8 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let db_path = init_db_path(app);
+            let conn = open_db_at(&db_path).ok();
+            app.manage(DbState::new(conn));
             pricing::spawn_background_price_sync(db_path);
             Ok(())
         })
@@ -1936,5 +1990,36 @@ mod tests {
             offline_cache::extract_set_and_num("sv3pt5-151", "sv3pt5", "151"),
             Some(("sv3pt5".to_string(), "151".to_string()))
         );
+    }
+
+    #[test]
+    fn test_card_select_cols_and_db_state() {
+        let state = DbState::new(Some(test_db_conn()));
+        let card = state
+            .with_conn(|conn| {
+                let sql = format!(
+                    "SELECT {} FROM cards WHERE id = ?1 LIMIT 1",
+                    CARD_SELECT_COLS
+                );
+                query_card_by_sql(conn, &sql, vec![SqlValue::Text("base1-4".to_string())])
+            })
+            .expect("CARD_SELECT_COLS query should succeed on slimmed schema");
+        assert_eq!(card.id, "base1-4");
+        assert_eq!(card.name_uk.as_deref(), Some("Чарізард"));
+        assert!(!card.all_meta.contains_key("name_ua"));
+        assert!(!card.all_meta.contains_key("layout_json"));
+    }
+
+    #[test]
+    fn test_tcgdex_fallback_candidates_and_mime() {
+        let me1 = offline_cache::build_tcgdex_image_candidates("me1", "1");
+        assert!(me1.iter().any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp"));
+        let sv85 = offline_cache::build_tcgdex_image_candidates("sv8pt5", "15");
+        assert!(sv85.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp"));
+        let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
+        assert!(rsv.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp"));
+        assert_eq!(offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp");
+        assert_eq!(offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
+        assert_eq!(offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]), "image/png");
     }
 }

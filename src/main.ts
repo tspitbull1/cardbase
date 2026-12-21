@@ -10,6 +10,9 @@ interface SearchItem {
 
 async function initGuppyViewer() {
   document.body.classList.toggle("tauri-app", isTauriEnv);
+  if (!isTauriEnv && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   document.getElementById("foil-variant-bar")?.remove();
   const container = document.getElementById("canvas-container")!;
   const appWindow = getCurrentWindow();
@@ -288,14 +291,100 @@ async function initGuppyViewer() {
   let isFlipped = false;
   let isFlipping = false;
 
-  const loadTexture = (src: string): Promise<Texture> => {
+  const tcgdexApiCache = new Map<string, string | null>();
+
+  const buildTcgdexImageCandidates = (cardId?: string): string[] => {
+    if (!cardId) return [];
+    const dash = cardId.lastIndexOf("-");
+    if (dash <= 0 || dash >= cardId.length - 1) return [];
+    const rawSet = cardId.slice(0, dash).trim().toLowerCase();
+    const rawNum = cardId.slice(dash + 1).split("/")[0].trim();
+    if (!rawSet || !rawNum) return [];
+
+    const setPairs: Array<[string, string]> = [];
+    if (rawSet === "rsv10pt5") {
+      setPairs.push(["sv", "sv10.5w"], ["sv", "sv10.5b"]);
+    } else if (rawSet === "zsv10pt5") {
+      setPairs.push(["sv", "sv10.5b"], ["sv", "sv10.5w"]);
+    } else if (rawSet.startsWith("me")) {
+      const rest = rawSet.slice(2).replace("pt", ".");
+      const first = rest.split(".")[0];
+      if (/^\d$/.test(first)) setPairs.push(["me", `me0${rest}`]);
+      setPairs.push(["me", `me${rest}`]);
+    } else if (rawSet.startsWith("sv")) {
+      const rest = rawSet.slice(2).replace("pt", ".");
+      const first = rest.split(".")[0];
+      if (/^\d$/.test(first)) setPairs.push(["sv", `sv0${rest}`]);
+      setPairs.push(["sv", `sv${rest}`]);
+    } else {
+      const prefixes = ["swsh", "hgss", "ecard", "base", "gym", "neo", "sm", "xy", "bw", "pl", "dp", "ex"];
+      const norm = rawSet.replace("pt", ".");
+      for (const p of prefixes) {
+        if (rawSet.startsWith(p)) {
+          setPairs.push([p, norm]);
+          break;
+        }
+      }
+    }
+
+    const nums = /^\d{1,2}$/.test(rawNum) ? [rawNum.padStart(3, "0"), rawNum] : [rawNum];
+    const urls: string[] = [];
+    for (const [serie, tSet] of setPairs) {
+      for (const num of nums) {
+        const u = `https://assets.tcgdex.net/en/${serie}/${tSet}/${num}/high.webp`;
+        if (!urls.includes(u)) urls.push(u);
+      }
+    }
+    return urls;
+  };
+
+  const lookupTcgdexApiImage = async (cardId?: string, nameEn?: string): Promise<string | null> => {
+    const key = `${cardId || ""}|${nameEn || ""}`;
+    if (tcgdexApiCache.has(key)) return tcgdexApiCache.get(key) ?? null;
+    if (!nameEn) return null;
+    try {
+      const rawNum = cardId && cardId.includes("-") ? cardId.slice(cardId.lastIndexOf("-") + 1).split("/")[0].trim() : "";
+      const params = new URLSearchParams({ name: nameEn });
+      if (rawNum) params.set("localId", rawNum);
+      const resp = await fetch(`https://api.tcgdex.net/v2/en/cards?${params.toString()}`);
+      if (resp.ok) {
+        const list = await resp.json();
+        if (Array.isArray(list)) {
+          const hit = list.find((it: any) => it && typeof it.image === "string" && it.image.startsWith("http"));
+          if (hit) {
+            const url = `${hit.image}/high.webp`;
+            tcgdexApiCache.set(key, url);
+            return url;
+          }
+        }
+      }
+    } catch {
+      // ignore offline / API failure
+    }
+    tcgdexApiCache.set(key, null);
+    return null;
+  };
+
+  const loadTexture = (src: string, metaHint?: { cardId?: string; nameEn?: string }): Promise<Texture> => {
     return new Promise((resolve) => {
       let finalSrc = src.trim();
       if (!finalSrc.startsWith("data:") && !finalSrc.startsWith("http") && !finalSrc.startsWith("/") && !finalSrc.startsWith("asset:")) {
         finalSrc = `data:image/png;base64,${finalSrc}`;
       }
 
-      let triedFallback = false;
+      const candidates: string[] = [finalSrc];
+      if (finalSrc.includes("_hires.png")) {
+        candidates.push(finalSrc.replace("_hires.png", ".png"));
+      }
+      if (finalSrc.startsWith("http") && metaHint?.cardId) {
+        for (const u of buildTcgdexImageCandidates(metaHint.cardId)) {
+          if (!candidates.includes(u)) candidates.push(u);
+        }
+      }
+
+      let idx = 0;
+      let triedApi = false;
+
       const tryLoad = (url: string) => {
         const img = new Image();
         img.crossOrigin = "anonymous";
@@ -304,18 +393,27 @@ async function initGuppyViewer() {
           tex.source.scaleMode = "linear";
           resolve(tex);
         };
-        img.onerror = (e) => {
-          if (!triedFallback && url.includes("_hires.png")) {
-            triedFallback = true;
-            tryLoad(url.replace("_hires.png", ".png"));
+        img.onerror = async (e) => {
+          idx += 1;
+          if (idx < candidates.length) {
+            tryLoad(candidates[idx]);
             return;
+          }
+          if (!triedApi && finalSrc.startsWith("http") && metaHint?.nameEn) {
+            triedApi = true;
+            const apiUrl = await lookupTcgdexApiImage(metaHint.cardId, metaHint.nameEn);
+            if (apiUrl && !candidates.includes(apiUrl)) {
+              candidates.push(apiUrl);
+              tryLoad(apiUrl);
+              return;
+            }
           }
           console.warn("Помилка завантаження текстури:", e);
           resolve(Texture.EMPTY);
         };
         img.src = url;
       };
-      tryLoad(finalSrc);
+      tryLoad(candidates[0]);
     });
   };
 
@@ -588,16 +686,16 @@ async function initGuppyViewer() {
 
     frontSpriteContainer.removeChildren();
     let rawImg = c.image_base64 || c.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
+    const resolvedCardId = String(c.id || meta["id"] || "");
     try {
-      const cardId = String(c.id || meta["id"] || "");
-      if (cardId) {
-        const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId });
+      if (resolvedCardId) {
+        const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId: resolvedCardId });
         if (cachedDataUrl) rawImg = cachedDataUrl;
       }
     } catch (_) {}
     if (rawImg && rawImg !== "None") {
       try {
-        const tex = await loadTexture(rawImg);
+        const tex = await loadTexture(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
         const sprite = new Sprite(tex);
         sprite.anchor.set(0.5);
         sprite.width = CARD_W;

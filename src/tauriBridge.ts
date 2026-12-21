@@ -10,41 +10,148 @@ export const isTauriEnv =
   typeof window !== "undefined" &&
   Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__);
 
+const WEB_CATALOG_VERSION = "2026-12-21-v2";
+const IDB_NAME = "guppycard-catalog";
+const IDB_STORE = "meta";
+
+function openCatalogIdb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readCatalogFromIdb(): Promise<any[] | null> {
+  const db = await openCatalogIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get("cards");
+      req.onsuccess = () => {
+        const val = req.result;
+        db.close();
+        if (val && val.version === WEB_CATALOG_VERSION && Array.isArray(val.cards) && val.cards.length > 0) {
+          resolve(val.cards);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function writeCatalogToIdb(cards: any[]): Promise<void> {
+  const db = await openCatalogIdb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({ version: WEB_CATALOG_VERSION, cards }, "cards");
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function decodeCatalogResponse(resp: Response): Promise<any[]> {
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (isGzip) {
+    if (typeof DecompressionStream !== "undefined") {
+      const ds = new DecompressionStream("gzip");
+      const stream = new Blob([buf]).stream().pipeThrough(ds);
+      return await new Response(stream).json();
+    }
+    throw new Error("Браузер не підтримує DecompressionStream('gzip')");
+  }
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+
 let webCardsCache: any[] | null = null;
 let webCardsLoading: Promise<any[]> | null = null;
+
+async function refreshNbuPricesInPlace(cards: any[]): Promise<void> {
+  try {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
+    const nbuResp = await fetch(
+      "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json",
+      controller ? { signal: controller.signal } : undefined
+    );
+    if (timer) clearTimeout(timer);
+    if (nbuResp.ok) {
+      const rates: Array<{ cc: string; rate: number }> = await nbuResp.json();
+      const usdRate = rates.find((r) => r.cc === "USD")?.rate;
+      if (usdRate && usdRate > 0) {
+        for (const c of cards) {
+          const usd = Number(c.price_estimate_2026_usd || 0);
+          if (usd > 0) {
+            c.price_estimate_2026_uah = Math.round(usd * usdRate * 100) / 100;
+          }
+        }
+      }
+    }
+  } catch {
+    // Якщо офлайн або таймаут — залишаємо ціни з бази
+  }
+}
 
 async function loadWebCards(): Promise<any[]> {
   if (webCardsCache) return webCardsCache;
   if (webCardsLoading) return webCardsLoading;
 
-  webCardsLoading = (async () => {
-    const base = (import.meta as any).env?.BASE_URL || "./";
-    const resp = await fetch(`${base}cards_web.json`);
-    if (!resp.ok) throw new Error("Не вдалося завантажити веб-каталог карток");
-    const cards: any[] = await resp.json();
+  webCardsLoading = (async (): Promise<any[]> => {
+    let cards: any[];
+    const cached = await readCatalogFromIdb();
 
-    // Підтягуємо актуальний курс НБУ прямо у браузері
-    try {
-      const nbuResp = await fetch(
-        "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json"
-      );
-      if (nbuResp.ok) {
-        const rates: Array<{ cc: string; rate: number }> = await nbuResp.json();
-        const usdRate = rates.find((r) => r.cc === "USD")?.rate;
-        if (usdRate && usdRate > 0) {
-          for (const c of cards) {
-            const usd = Number(c.price_estimate_2026_usd || 0);
-            if (usd > 0) {
-              c.price_estimate_2026_uah = Math.round(usd * usdRate * 100) / 100;
-            }
-          }
-        }
+    if (cached) {
+      cards = cached;
+    } else {
+      const base = (import.meta as any).env?.BASE_URL || "./";
+      const gzResp = await fetch(`${base}cards_web.json.gz?v=${WEB_CATALOG_VERSION}`);
+      if (gzResp.ok) {
+        cards = await decodeCatalogResponse(gzResp);
+      } else {
+        const plainResp = await fetch(`${base}cards_web.json?v=${WEB_CATALOG_VERSION}`);
+        if (!plainResp.ok) throw new Error("Не вдалося завантажити веб-каталог карток");
+        cards = await plainResp.json();
       }
-    } catch {
-      // Якщо офлайн — залишаємо ціни з бази
+      // Зберігаємо розпакований каталог в IndexedDB для миттєвого повторного старту
+      writeCatalogToIdb(cards).catch(() => {});
     }
 
     webCardsCache = cards;
+    // Оновлюємо курс НБУ у фоні, не блокуючи перше відображення картки
+    refreshNbuPricesInPlace(cards).catch(() => {});
     return cards;
   })();
 
