@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GuppyCard Native</string>
+    <string name="widget_label">GuppyCard — Картка Pokémon TCG (1×1 → Full)</string>
+    <string name="widget_description">Масштабований віджет карток Pokémon TCG українською (від 1×1 до всього екрана) з фільтрами та автоперемиканням.</string>
+    <string name="widget_config_title">Налаштування віджета GuppyCard</string>
+    <string name="wallpaper_label">GuppyCard — Живі шпалери Pokémon TCG</string>
+    <string name="wallpaper_description">Анімовані шпалери з картками Pokémon TCG, синхронізовані з фільтром і таймером віджета (0% CPU при вимкненому екрані).</string>
+</resources>

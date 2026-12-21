@@ -1,0 +1,3 @@
+-keep class com.guppylm.cardbase.nativeapp.widget.** { *; }
+-keep class com.guppylm.cardbase.nativeapp.wallpaper.** { *; }
+-keep class com.guppylm.cardbase.nativeapp.data.** { *; }

@@ -2,6 +2,23 @@
 
 Усі помітні зміни в **GuppyCard Widget (cardbase)** задокументовано у цьому файлі.
 
+## [0.1.0 — Mobile: Android (Native & Tauri) + iOS SwiftUI/WidgetKit] — 2026-12-21
+
+### Додано — Android та iPhone (Віджети Home/Lock + Живі шпалери + Онлайн/Офлайн БД)
+- **Варіант B — Android Native Kotlin (`mobile/android-native/`, `1.8 МБ` R8 Release APK):**
+  - Масштабований віджет для **робочого столу й екрана блокування** (`1×1 → на весь екран`, `widgetCategory="home_screen|keyguard"`, 3 адаптивні макети, індивідуальна конфігурація кожного віджета, `WorkManager`).
+  - Анімовані **живі шпалери** (`GuppyLiveWallpaperService`, Home + Lock Screen) зі спільним фільтром і таймером віджета, 3D-переворотом, голографічним відблиском, паралаксом та **0% CPU при вимкненому екрані**.
+  - Перемикач **Онлайн (4.65 МБ)** / **1-клік завантаження локальної SQLite БД (7.84 → 68 МБ)** + LRU-кеш зображень (`RGB_565` + `inSampleSize`) з фолбеком на TCGdex CDN + JUnit-тести.
+- **Варіант A — Android Tauri v2 Mobile (`src-tauri/`, `mobile/tauri-android-extras/`):**
+  - Повний 3D PixiJS-інтерфейс + 15+ фільтрів + Конструктор колод + команди `get_db_status` / `download_local_database` / `delete_local_database` (легкий APK без вбудованої 68 МБ БД, онлайн-старт + 1-клік завантаження SQLite).
+  - Автоматична ін'єкція того ж нативного Home/Lock віджета та живих шпалер `WallpaperService` у Tauri Android APK.
+- **iPhone / iPad (`mobile/ios-native/`, SwiftUI + `WidgetKit` + `AppIntents`):**
+  - Онлайн (`cards_web.json.gz`) та 1-клік локальна SQLite (`libsqlite3` в App Group) + віджети робочого столу (`Small`/`Medium`/`Large`) й екрана блокування (`Circular`/`Rectangular`/`Inline`) + `GetNextCardWallpaperIntent` для автошпалер у Apple Shortcuts + експорт у Фото для Photo Shuffle.
+- **CI/CD та підпис (`build-mobile.yml`, `docs/MOBILE_SIGNING_AND_INSTALL.md`):**
+  - Автоматична збірка й підпис усіх 3 мобільних артефактів (підтримка GitHub Secrets для Android Release Keystore + інструкції для Google Play, Apple Developer/TestFlight та AltStore/SideStore).
+
+---
+
 ## [0.1.0 — Performance & Build Optimization] — 2026-12-21
 
 ### Прискорення Web/PWA та зменшення трафіку

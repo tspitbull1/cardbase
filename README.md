@@ -54,6 +54,20 @@
 
 ---
 
+## 📱 Мобільні версії: Android та iPhone (Віджети + Живі шпалери)
+
+Обидва Android-варіанти мають різні ідентифікатори пакетів і можуть встановлюватися **одночасно** для порівняння. Підтримують **Онлайн-режим (4.65 МБ)** або **1-клік завантаження локальної SQLite БД (7.84 МБ → 68 МБ)** прямо на смартфон:
+
+| Версія | Платформа | Можливості | Посилання |
+| :--- | :--- | :--- | :--- |
+| **⚡ Варіант B — Native Kotlin** | Android 8+ | Ультралегкий APK (~2–3 МБ), масштабований віджет Home/Lock (`1×1 → Full`), живі шпалери `WallpaperService` (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
+| **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ | Повний 3D PixiJS + 15+ фільтрів + Конструктор колод + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
+| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (iOS 16+) | Home + Lock Screen віджети (`Small/Medium/Large` + `Circular/Rectangular/Inline`), Shortcuts `AppIntent` для автошпалер та Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
+
+📘 **Детальна інструкція з підпису (Google Play Keystore / Apple Developer / AltStore) та налаштування шпалер:** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)
+
+---
+
 ## ✨ Можливості
 
 - **🇺🇦 Повна база 20 635 карток українською** — назви, атаки, здібності, описи правил, еволюційні ланцюжки, сети, ілюстратори та текст із Покедексу.

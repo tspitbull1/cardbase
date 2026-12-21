@@ -1,0 +1,60 @@
+name: GuppyCardiOS
+options:
+  bundleIdPrefix: com.guppylm
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  GuppyCardApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: GuppyCard
+        UILaunchScreen: {}
+        NSPhotoLibraryAddUsageDescription: "Збереження вибраних карток Pokémon TCG в альбом GuppyCard для автозміни шпалер (Photo Shuffle)."
+        UIApplicationSupportsIndirectInputEvents: true
+    entitlements:
+      path: App/GuppyCardApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.guppylm.cardbase
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.guppylm.cardbase.ios
+        OTHER_LDFLAGS: "-lsqlite3 -lz"
+    dependencies:
+      - target: GuppyCardWidgets
+        embed: true
+  GuppyCardWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: GuppyCard Widgets
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/GuppyCardWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.guppylm.cardbase
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.guppylm.cardbase.ios.widgets
+        OTHER_LDFLAGS: "-lsqlite3 -lz"

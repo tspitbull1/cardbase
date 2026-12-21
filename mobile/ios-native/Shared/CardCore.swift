@@ -1,0 +1,467 @@
+import Foundation
+import SQLite3
+import UIKit
+import ImageIO
+import zlib
+
+public enum CardDataMode: String, Codable, CaseIterable {
+    case online = "ONLINE"
+    case offlineSQLite = "OFFLINE_SQLITE"
+}
+
+public struct CardRecord: Codable, Identifiable, Equatable {
+    public let id: String
+    public let nameEn: String
+    public let nameUk: String
+    public let supertype: String
+    public let element: String
+    public let hp: String
+    public let setNameUa: String
+    public let cardNumber: String
+    public let rarity: String
+    public let priceUah: Double
+    public let priceUsd: Double
+    public let rulesSummary: String
+
+    public var displayTitle: String {
+        if !nameUk.isEmpty { return nameUk }
+        if !nameEn.isEmpty { return nameEn }
+        return id
+    }
+
+    public var subtitleLine: String {
+        var parts: [String] = []
+        if !hp.isEmpty && hp != "0" { parts.append("HP \(hp)") }
+        if !element.isEmpty { parts.append(element) }
+        if !setNameUa.isEmpty { parts.append(setNameUa) }
+        if priceUah > 0 { parts.append("\(Int(priceUah)) ₴") }
+        return parts.joined(separator: " • ")
+    }
+}
+
+public struct FilterConfig: Codable, Equatable {
+    public var element: String = ""
+    public var supertype: String = ""
+    public var searchQuery: String = ""
+    public var onlyFavorites: Bool = false
+    public var switchIntervalMinutes: Int = 30
+    public var showOverlay: Bool = true
+
+    public init() {}
+}
+
+public enum SharedPaths {
+    public static let appGroupId = "group.com.guppylm.cardbase"
+
+    public static var containerURL: URL {
+        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) {
+            return url
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    }
+
+    public static var userDefaults: UserDefaults {
+        UserDefaults(suiteName: appGroupId) ?? .standard
+    }
+
+    public static var localSqliteURL: URL {
+        containerURL.appendingPathComponent("guppylm_cards.db")
+    }
+
+    public static var onlineCatalogGzURL: URL {
+        containerURL.appendingPathComponent("cards_web_v2.json.gz")
+    }
+
+    public static var imageCacheDir: URL {
+        let dir = containerURL.appendingPathComponent("card_images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+}
+
+public enum SharedStore {
+    private static let filterKey = "guppy_filter_v1"
+    private static let modeKey = "guppy_data_mode_v1"
+    private static let favsKey = "guppy_favorites_v1"
+    private static let currentCardKey = "guppy_current_card_v1"
+
+    public static func loadFilter() -> FilterConfig {
+        guard let data = SharedPaths.userDefaults.data(forKey: filterKey),
+              let cfg = try? JSONDecoder().decode(FilterConfig.self, from: data) else {
+            return FilterConfig()
+        }
+        return cfg
+    }
+
+    public static func saveFilter(_ cfg: FilterConfig) {
+        if let data = try? JSONEncoder().encode(cfg) {
+            SharedPaths.userDefaults.set(data, forKey: filterKey)
+        }
+    }
+
+    public static func loadDataMode() -> CardDataMode {
+        let raw = SharedPaths.userDefaults.string(forKey: modeKey) ?? CardDataMode.online.rawValue
+        return CardDataMode(rawValue: raw) ?? .online
+    }
+
+    public static func saveDataMode(_ mode: CardDataMode) {
+        SharedPaths.userDefaults.set(mode.rawValue, forKey: modeKey)
+    }
+
+    public static func loadFavorites() -> Set<String> {
+        let arr = SharedPaths.userDefaults.stringArray(forKey: favsKey) ?? []
+        return Set(arr)
+    }
+
+    public static func toggleFavorite(_ cardId: String) -> Bool {
+        var set = loadFavorites()
+        let isFav: Bool
+        if set.contains(cardId) {
+            set.remove(cardId)
+            isFav = false
+        } else {
+            set.insert(cardId)
+            isFav = true
+        }
+        SharedPaths.userDefaults.set(Array(set), forKey: favsKey)
+        return isFav
+    }
+
+    public static func saveCurrentCard(_ card: CardRecord) {
+        if let data = try? JSONEncoder().encode(card) {
+            SharedPaths.userDefaults.set(data, forKey: currentCardKey)
+        }
+    }
+
+    public static func loadCurrentCard() -> CardRecord? {
+        guard let data = SharedPaths.userDefaults.data(forKey: currentCardKey),
+              let card = try? JSONDecoder().decode(CardRecord.self, from: data) else {
+            return nil
+        }
+        return card
+    }
+}
+
+public enum TcgdexUrlResolver {
+    private static let prefixes: [(String, String)] = [
+        ("swsh", "swsh"), ("hgss", "hgss"), ("ecard", "ecard"), ("base", "base"),
+        ("gym", "gym"), ("neo", "neo"), ("sm", "sm"), ("xy", "xy"),
+        ("bw", "bw"), ("pl", "pl"), ("dp", "dp"), ("ex", "ex")
+    ]
+
+    public static func candidateUrls(for cardId: String, preferHiRes: Bool = true) -> [URL] {
+        let trimmed = cardId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let dash = trimmed.lastIndex(of: "-") else { return [] }
+        let rawSet = String(trimmed[..<dash])
+        let rawNum = String(trimmed[trimmed.index(after: dash)...]).components(separatedBy: "/").first ?? ""
+        guard !rawSet.isEmpty, !rawNum.isEmpty else { return [] }
+
+        var list: [String] = []
+        if preferHiRes {
+            list.append("https://images.pokemontcg.io/\(rawSet)/\(rawNum)_hires.png")
+        }
+        list.append("https://images.pokemontcg.io/\(rawSet)/\(rawNum).png")
+
+        let lowSet = rawSet.lowercased()
+        var setPairs: [(String, String)] = []
+        if lowSet == "rsv10pt5" {
+            setPairs = [("sv", "sv10.5w"), ("sv", "sv10.5b")]
+        } else if lowSet == "zsv10pt5" {
+            setPairs = [("sv", "sv10.5b"), ("sv", "sv10.5w")]
+        } else if lowSet.hasPrefix("me") {
+            let rest = String(lowSet.dropFirst(2)).replacingOccurrences(of: "pt", with: ".")
+            let first = rest.components(separatedBy: ".").first ?? ""
+            if first.count == 1, Int(first) != nil { setPairs.append(("me", "me0\(rest)")) }
+            setPairs.append(("me", "me\(rest)"))
+        } else if lowSet.hasPrefix("sv") {
+            let rest = String(lowSet.dropFirst(2)).replacingOccurrences(of: "pt", with: ".")
+            let first = rest.components(separatedBy: ".").first ?? ""
+            if first.count == 1, Int(first) != nil { setPairs.append(("sv", "sv0\(rest)")) }
+            setPairs.append(("sv", "sv\(rest)"))
+        } else {
+            let norm = lowSet.replacingOccurrences(of: "pt", with: ".")
+            for (pref, serie) in prefixes where lowSet.hasPrefix(pref) {
+                setPairs.append((serie, norm))
+                break
+            }
+        }
+
+        var nums: [String] = []
+        if Int(rawNum) != nil && rawNum.count < 3 {
+            nums.append(String(repeating: "0", count: 3 - rawNum.count) + rawNum)
+        }
+        nums.append(rawNum)
+
+        for (serie, tSet) in setPairs {
+            for n in nums {
+                list.append("https://assets.tcgdex.net/en/\(serie)/\(tSet)/\(n)/high.png")
+            }
+        }
+        return list.compactMap { URL(string: $0) }
+    }
+}
+
+public enum GzipDecompressor {
+    public static func gunzip(_ data: Data) throws -> Data {
+        guard data.count >= 2 else { return data }
+        let bytes = [UInt8](data.prefix(2))
+        if !(bytes[0] == 0x1f && bytes[1] == 0x8b) {
+            return data
+        }
+        var stream = z_stream()
+        var status = inflateInit2_(&stream, 15 + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard status == Z_OK else {
+            throw NSError(domain: "Gzip", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "inflateInit2 failed"])
+        }
+        defer { inflateEnd(&stream) }
+
+        var output = Data(capacity: data.count * 4)
+        let chunkSize = 65536
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+
+        try data.withUnsafeBytes { rawBuf in
+            guard let basePtr = rawBuf.bindMemory(to: Bytef.self).baseAddress else { return }
+            stream.next_in = UnsafeMutablePointer<Bytef>(mutating: basePtr)
+            stream.avail_in = uInt(data.count)
+
+            repeat {
+                let produced: Int = buffer.withUnsafeMutableBytes { outBuf in
+                    stream.next_out = outBuf.bindMemory(to: Bytef.self).baseAddress
+                    stream.avail_out = uInt(chunkSize)
+                    status = inflate(&stream, Z_NO_FLUSH)
+                    return chunkSize - Int(stream.avail_out)
+                }
+                if produced > 0 {
+                    output.append(buffer, count: produced)
+                }
+            } while status == Z_OK
+        }
+
+        guard status == Z_STREAM_END else {
+            throw NSError(domain: "Gzip", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "gzip stream incomplete"])
+        }
+        return output
+    }
+}
+
+public final class CardDatabaseService {
+    public static let shared = CardDatabaseService()
+    private static let onlineURL = URL(string: "https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=2026-12-21-v2")!
+    private static let sqliteGzURL = URL(string: "https://raw.githubusercontent.com/tspitbull1/cardbase/main/src-tauri/resources/guppylm_cards.db.gz")!
+
+    private var onlineMemoryCache: [CardRecord]?
+
+    public var isLocalSqliteInstalled: Bool {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: SharedPaths.localSqliteURL.path)
+        let sz = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return sz > 100_000
+    }
+
+    public var localSqliteBytes: Int64 {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: SharedPaths.localSqliteURL.path)
+        return (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    public func downloadLocalSqlite() async throws -> Int64 {
+        let (data, resp) = try await URLSession.shared.data(from: Self.sqliteGzURL)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw NSError(domain: "GuppyDB", code: 1, userInfo: [NSLocalizedDescriptionKey: "Помилка завантаження SQLite БД"])
+        }
+        let unpacked = try GzipDecompressor.gunzip(data)
+        try unpacked.write(to: SharedPaths.localSqliteURL, options: .atomic)
+        SharedStore.saveDataMode(.offlineSQLite)
+        return Int64(unpacked.count)
+    }
+
+    public func deleteLocalSqlite() {
+        try? FileManager.default.removeItem(at: SharedPaths.localSqliteURL)
+        SharedStore.saveDataMode(.online)
+    }
+
+    public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil) async -> CardRecord? {
+        if SharedStore.loadDataMode() == .offlineSQLite && isLocalSqliteInstalled {
+            if let card = querySqliteRandom(filter: filter, excludeId: excludeId) {
+                SharedStore.saveCurrentCard(card)
+                return card
+            }
+        }
+        if let all = try? await loadOnlineCatalog() {
+            let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
+            let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let matching = all.filter { c in
+                if filter.onlyFavorites && !favs.contains(c.id) { return false }
+                if !filter.element.isEmpty && c.element != filter.element { return false }
+                if !filter.supertype.isEmpty && c.supertype != filter.supertype { return false }
+                if !q.isEmpty {
+                    let hit = c.id.lowercased().contains(q) || c.nameUk.lowercased().contains(q) || c.nameEn.lowercased().contains(q)
+                    if !hit { return false }
+                }
+                return true
+            }
+            let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
+            if let picked = pool.randomElement() {
+                SharedStore.saveCurrentCard(picked)
+                return picked
+            }
+        }
+        return SharedStore.loadCurrentCard()
+    }
+
+    public func fetchSampleCards(filter: FilterConfig, limit: Int = 12) async -> [CardRecord] {
+        var result: [CardRecord] = []
+        var seen = Set<String>()
+        for _ in 0..<(limit * 2) {
+            if result.count >= limit { break }
+            if let card = await fetchRandomCard(filter: filter, excludeId: result.last?.id), !seen.contains(card.id) {
+                seen.insert(card.id)
+                result.append(card)
+            }
+        }
+        return result
+    }
+
+    public func loadOnlineCatalog() async throws -> [CardRecord] {
+        if let cached = onlineMemoryCache, !cached.isEmpty {
+            return cached
+        }
+        let gzData: Data
+        if FileManager.default.fileExists(atPath: SharedPaths.onlineCatalogGzURL.path),
+           let disk = try? Data(contentsOf: SharedPaths.onlineCatalogGzURL),
+           disk.count > 100_000 {
+            gzData = disk
+        } else {
+            let (downloaded, _) = try await URLSession.shared.data(from: Self.onlineURL)
+            try? downloaded.write(to: SharedPaths.onlineCatalogGzURL, options: .atomic)
+            gzData = downloaded
+        }
+        let jsonData = try GzipDecompressor.gunzip(gzData)
+        guard let rawArr = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
+            return []
+        }
+        let cards: [CardRecord] = rawArr.compactMap { o in
+            guard let id = o["id"] as? String, !id.isEmpty else { return nil }
+            return CardRecord(
+                id: id,
+                nameEn: (o["name_en"] as? String) ?? "",
+                nameUk: (o["name_uk"] as? String) ?? "",
+                supertype: (o["supertype"] as? String) ?? "",
+                element: (o["primary_element"] as? String) ?? "",
+                hp: "\(o["hp"] ?? "")",
+                setNameUa: (o["set_name_ua"] as? String) ?? (o["set_name_en"] as? String) ?? "",
+                cardNumber: (o["card_number"] as? String) ?? "",
+                rarity: (o["rarity_name"] as? String) ?? "",
+                priceUah: (o["price_estimate_2026_uah"] as? Double) ?? 0,
+                priceUsd: (o["price_estimate_2026_usd"] as? Double) ?? 0,
+                rulesSummary: (o["rules_summary"] as? String) ?? ""
+            )
+        }
+        onlineMemoryCache = cards
+        return cards
+    }
+
+    private func querySqliteRandom(filter: FilterConfig, excludeId: String?) -> CardRecord? {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(SharedPaths.localSqliteURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              let dbPtr = db else {
+            return nil
+        }
+        defer { sqlite3_close(dbPtr) }
+
+        var clauses: [String] = []
+        var bindings: [String] = []
+        if !filter.element.isEmpty {
+            clauses.append("primary_element = ?")
+            bindings.append(filter.element)
+        }
+        if !filter.supertype.isEmpty {
+            clauses.append("supertype = ?")
+            bindings.append(filter.supertype)
+        }
+        if filter.onlyFavorites {
+            let favs = Array(SharedStore.loadFavorites())
+            if favs.isEmpty { return nil }
+            let ph = favs.map { _ in "?" }.joined(separator: ",")
+            clauses.append("id IN (\(ph))")
+            bindings.append(contentsOf: favs)
+        }
+        if let excl = excludeId, !excl.isEmpty {
+            clauses.append("id != ?")
+            bindings.append(excl)
+        }
+
+        let whereSql = clauses.isEmpty ? "1=1" : clauses.joined(separator: " AND ")
+        let sql = """
+        SELECT id, COALESCE(name_en,''), COALESCE(name_uk,''), COALESCE(supertype,''),
+               COALESCE(primary_element,''), COALESCE(hp,''), COALESCE(set_name_ua, set_name_en, ''),
+               COALESCE(card_number,''), COALESCE(rarity_name,''), COALESCE(price_estimate_2026_uah, 0),
+               COALESCE(price_estimate_2026_usd, 0), COALESCE(rules_summary,'')
+        FROM cards WHERE \(whereSql) ORDER BY RANDOM() LIMIT 1
+        """
+
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(dbPtr, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else {
+            return nil
+        }
+        defer { sqlite3_finalize(s) }
+
+        for (idx, val) in bindings.enumerated() {
+            sqlite3_bind_text(s, Int32(idx + 1), (val as NSString).utf8String, -1, nil)
+        }
+
+        if sqlite3_step(s) == SQLITE_ROW {
+            func col(_ i: Int32) -> String {
+                guard let cStr = sqlite3_column_text(s, i) else { return "" }
+                return String(cString: cStr)
+            }
+            return CardRecord(
+                id: col(0),
+                nameEn: col(1),
+                nameUk: col(2),
+                supertype: col(3),
+                element: col(4),
+                hp: col(5),
+                setNameUa: col(6),
+                cardNumber: col(7),
+                rarity: col(8),
+                priceUah: sqlite3_column_double(s, 9),
+                priceUsd: sqlite3_column_double(s, 10),
+                rulesSummary: col(11)
+            )
+        }
+        return nil
+    }
+
+    public func loadCardImage(cardId: String, maxPixelSize: CGFloat = 520) async -> UIImage? {
+        let safe = cardId.replacingOccurrences(of: "/", with: "_")
+        let cachedURL = SharedPaths.imageCacheDir.appendingPathComponent("\(safe).img")
+        if FileManager.default.fileExists(atPath: cachedURL.path),
+           let img = Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize) {
+            return img
+        }
+        for url in TcgdexUrlResolver.candidateUrls(for: cardId, preferHiRes: maxPixelSize >= 500) {
+            if let (data, resp) = try? await URLSession.shared.data(from: url),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               data.count > 512 {
+                try? data.write(to: cachedURL, options: .atomic)
+                if let img = Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize) {
+                    return img
+                }
+            }
+        }
+        return nil
+    }
+
+    public static func downsampledImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}

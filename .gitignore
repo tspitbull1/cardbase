@@ -32,7 +32,21 @@ src-tauri/resources/guppylm_cards.db
 *.exe
 *.msi
 
-# Локальні змінні середовища та API-ключі
+# Локальні змінні середовища, ключі підпису та мобільні збірки
 .env
 .env.*
 *.local
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+src-tauri/gen/
+mobile/android-native/.gradle/
+mobile/android-native/build/
+mobile/android-native/app/build/
+mobile/android-native/local.properties
+mobile/ios-native/build/
+mobile/ios-native/*.xcodeproj/
