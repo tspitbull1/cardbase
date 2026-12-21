@@ -1,7 +1,7 @@
 (window as any).currentCardZoom = 1.0;
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import gsap from "gsap";
-import { getCurrentWindow, invoke } from "./tauriBridge";
+import { getCurrentWindow, invoke, isTauriEnv, LogicalSize } from "./tauriBridge";
 
 interface SearchItem {
   id: string;
@@ -9,6 +9,7 @@ interface SearchItem {
 }
 
 async function initGuppyViewer() {
+  document.body.classList.toggle("tauri-app", isTauriEnv);
   document.getElementById("foil-variant-bar")?.remove();
   const container = document.getElementById("canvas-container")!;
   const appWindow = getCurrentWindow();
@@ -153,11 +154,12 @@ async function initGuppyViewer() {
     const zoomPct = Number(localStorage.getItem("guppy_trans_zoom") || 100);
     const zScale = Math.max(0.25, zoomPct / 100);
 
-    const baseWidth = Math.max(zoomPct < 100 ? 120 : 340, Math.round(CARD_W * cardRoot.scale.x));
+    const baseWidth = Math.max(zoomPct < 100 ? 120 : 320, Math.round(CARD_W * cardRoot.scale.x));
     const autoWidth = Math.round(baseWidth * (1 + (zScale - 1) * 0.75));
     const scaledWidth = Math.min(window.innerWidth - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
 
-    const finalTop = Math.round(cardBottomY + 8);
+    const maxTop = Math.max(84, window.innerHeight - 135);
+    const finalTop = Math.min(maxTop, Math.round(cardBottomY + 8));
     const availBelow = Math.max(110, window.innerHeight - finalTop - 10);
     const targetMaxH = manualOverlayH ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
 
@@ -234,12 +236,11 @@ async function initGuppyViewer() {
       // Якщо плашка впирається в низ вікна Tauri — автоматично розширюємо вікно вниз
       const neededWinH = Math.round(panel.getBoundingClientRect().top + newH + 14);
       const neededWinW = resizingMode === "both" ? Math.max(window.innerWidth, (manualOverlayW || 340) + 24) : window.innerWidth;
-      if (neededWinH > window.innerHeight || neededWinW > window.innerWidth) {
+      if (isTauriEnv && (neededWinH > window.innerHeight || neededWinW > window.innerWidth)) {
         try {
-          const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
           const maxScreenH = Math.min(1000, (window.screen?.availHeight || 960) - 30);
           const maxScreenW = Math.min(1000, (window.screen?.availWidth || 1280) - 30);
-          await getCurrentWindow().setSize(
+          await appWindow.setSize(
             new LogicalSize(Math.min(maxScreenW, neededWinW), Math.min(maxScreenH, neededWinH))
           );
         } catch {}
@@ -260,13 +261,20 @@ async function initGuppyViewer() {
     app.renderer.resize(window.innerWidth, window.innerHeight);
     const zoom = (window as any).currentCardZoom || 1.0;
 
-    // Базовий масштаб картки (при 100% займає ~62% висоти, щоб знизу лишалось місце для тексту)
-    const baseScale = Math.min((window.innerWidth - 28) / CARD_W, 0.72);
+    const hudEl = document.getElementById("hud-shell");
+    const hudBottom = hudEl ? Math.ceil(hudEl.getBoundingClientRect().bottom) : 44;
+    const topOffset = Math.max(46, hudBottom + 10);
+
+    // Базовий масштаб картки враховує і ширину, і доступну висоту під HUD
+    const widthScale = (window.innerWidth - 28) / CARD_W;
+    const availH = Math.max(220, window.innerHeight - topOffset - 165);
+    const heightScale = availH / CARD_H;
+    const baseScale = Math.max(0.38, Math.min(widthScale, heightScale, 0.72));
     const finalScale = baseScale * zoom;
     cardRoot.scale.set(finalScale);
 
     cardRoot.x = window.innerWidth / 2;
-    cardRoot.y = 46 + (CARD_H * finalScale) / 2;
+    cardRoot.y = topOffset + (CARD_H * finalScale) / 2;
     alignTranslationUnderCard();
   };
   (window as any).resetToCenter = resetToCenter;
@@ -333,7 +341,9 @@ async function initGuppyViewer() {
 
     const cardNum = cleanVal(meta["card_number"]);
     const setTotal = cleanVal(meta["set_total_cards"]);
-    const numFraction = cardNum ? (setTotal ? `${cardNum}/${setTotal}` : `#${cardNum}`) : "";
+    const numFraction = cardNum
+      ? (cardNum.includes("/") ? cardNum : (setTotal ? `${cardNum}/${setTotal}` : `#${cardNum}`))
+      : "";
     const setFullLine = [uaStr + enStr, numFraction].filter(Boolean).join(" ").trim();
 
     const transTitle = document.getElementById("trans-title");
@@ -415,13 +425,21 @@ async function initGuppyViewer() {
       attacksHtml = battleBarHtml + attacksHtml;
 
       let descText = cleanVal(c.rules_summary || c.rulesSummary || meta["rules_summary"]);
-      if (descText.length > 0 && parsedAttacks.length > 0) {
-        // Вирізаємо дубльовану шапку "Покемон: ... (HP: ..., Тип: ...)." та перелік атак, які вже виведені вище
-        descText = descText
-          .replace(/^Покемон:\s*[^.]+?\([^)]*HP:[^)]*\)\.?\s*/i, "")
-          .replace(/Атака\s*\[[^\]]+\][\s\S]*$/i, "")
-          .replace(/^[.\s]+|[.\s]+$/g, "")
-          .trim();
+      const supertypeStr = cleanVal(meta["supertype"] || c.supertype);
+      if (descText.length > 0) {
+        if (parsedAttacks.length > 0) {
+          // Вирізаємо дубльовану шапку "Покемон: ... (HP: ..., Тип: ...)." та перелік атак, які вже виведені вище
+          descText = descText
+            .replace(/^Покемон:\s*[^.]+?\([^)]*HP:[^)]*\)\.?\s*/i, "")
+            .replace(/Атака\s*\[[^\]]+\][\s\S]*$/i, "")
+            .replace(/^[.\s]+|[.\s]+$/g, "")
+            .trim();
+        } else if (supertypeStr === "Тренер" || supertypeStr === "Trainer" || supertypeStr === "Енергія" || supertypeStr === "Energy") {
+          // У базі частина карт Тренерів та Енергій починається з помилкової шапки "Покемон: <Назва>."
+          descText = descText
+            .replace(/^Покемон:\s*[^.]+?\.\s*/i, "")
+            .trim();
+        }
       }
       let bottomHtml = "";
       if (descText.length > 0) {
@@ -522,22 +540,22 @@ async function initGuppyViewer() {
         const btn = document.getElementById("trans-zoom-btn");
         if (btn) btn.innerText = `🔍 ${pct}%`;
         (async () => {
-          try {
-            const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-            const win = getCurrentWindow();
-            if (!(window as any).__baseWinSize) {
-              (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
-            }
-            const base = (window as any).__baseWinSize;
-            const zScale = pct / 100;
-            const maxW = Math.min(900, (window.screen?.availWidth || 1280) - 40);
-            const maxH = Math.min(940, (window.screen?.availHeight || 900) - 40);
-            if (localStorage.getItem("guppy_text_mode") !== "expanded") {
-              const targetW = pct === 100 ? base.w : Math.min(maxW, Math.round(base.w * (1 + (zScale - 1) * 0.45)));
-              const targetH = pct === 100 ? base.h : Math.min(maxH, Math.round(base.h + 150 * (zScale - 1)));
-              await win.setSize(new LogicalSize(targetW, targetH));
-            }
-          } catch {}
+          if (isTauriEnv) {
+            try {
+              if (!(window as any).__baseWinSize) {
+                (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
+              }
+              const base = (window as any).__baseWinSize;
+              const zScale = pct / 100;
+              const maxW = Math.min(900, (window.screen?.availWidth || 1280) - 40);
+              const maxH = Math.min(940, (window.screen?.availHeight || 900) - 40);
+              if (localStorage.getItem("guppy_text_mode") !== "expanded") {
+                const targetW = pct === 100 ? base.w : Math.min(maxW, Math.round(base.w * (1 + (zScale - 1) * 0.45)));
+                const targetH = pct === 100 ? base.h : Math.min(maxH, Math.round(base.h + 150 * (zScale - 1)));
+                await appWindow.setSize(new LogicalSize(targetW, targetH));
+              }
+            } catch {}
+          }
           alignTranslationUnderCard();
           if (typeof (window as any).__syncTextOverlayMode === "function") {
             (window as any).__syncTextOverlayMode();
@@ -657,13 +675,16 @@ async function initGuppyViewer() {
 
   let filterSeqIndex = 0;
   let recentShownIds: string[] = [];
-    recentShownIds = [];
+  let activeDeckBrowseIds: string[] = [];
+  let activeDeckBrowseIdx = 0;
 
   const isFilterActive = (f: CardFilterState): boolean => {
     return Boolean(
-      f.date_from || f.date_to || f.only_favorites || f.sort_by ||
+      f.date_from || f.date_to || f.only_favorites || f.sort_by || f.dex_number ||
       f.sets.length || f.origins.length || f.eras.length || f.subtypes.length ||
-      f.elements.length || f.rarities.length || f.foils.length || f.artists.length
+      f.elements.length || f.rarities.length || f.foils.length || f.artists.length ||
+      f.stages.length || f.variants.length || f.legalities.length ||
+      f.game_rules.length || f.reg_marks.length
     );
   };
 
@@ -730,6 +751,14 @@ async function initGuppyViewer() {
 
   const loadRandom = async () => {
     try {
+      if (activeDeckBrowseIds.length > 0) {
+        const nextId = activeDeckBrowseIds[activeDeckBrowseIdx % activeDeckBrowseIds.length];
+        activeDeckBrowseIdx = (activeDeckBrowseIdx + 1) % activeDeckBrowseIds.length;
+        const card = await invoke<any>("get_card_by_id", { cardId: nextId });
+        await renderWithFav(card);
+        return;
+      }
+
       if (currentCard?.id && !recentShownIds.includes(currentCard.id)) {
         recentShownIds.push(currentCard.id);
       }
@@ -790,13 +819,14 @@ async function initGuppyViewer() {
         btn.classList.remove("is-pinned");
         btn.title = "Режим 1/3: Показати текст (звичайний)";
       }
-      try {
-        const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-        const base = (window as any).__baseWinSize;
-        if (base) {
-          await getCurrentWindow().setSize(new LogicalSize(base.w, base.h));
-        }
-      } catch {}
+      if (isTauriEnv) {
+        try {
+          const base = (window as any).__baseWinSize;
+          if (base) {
+            await appWindow.setSize(new LogicalSize(base.w, base.h));
+          }
+        } catch {}
+      }
       return;
     }
 
@@ -809,13 +839,14 @@ async function initGuppyViewer() {
         btn.classList.remove("is-pinned");
         btn.title = "Режим 2/3: Закріпити та розгорнути весь текст без прокручування";
       }
-      try {
-        const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-        const base = (window as any).__baseWinSize;
-        if (base) {
-          await getCurrentWindow().setSize(new LogicalSize(base.w, base.h));
-        }
-      } catch {}
+      if (isTauriEnv) {
+        try {
+          const base = (window as any).__baseWinSize;
+          if (base) {
+            await appWindow.setSize(new LogicalSize(base.w, base.h));
+          }
+        } catch {}
+      }
       alignTranslationUnderCard();
       return;
     }
@@ -831,20 +862,19 @@ async function initGuppyViewer() {
 
     const fitExpandedWindow = async () => {
       if (textOverlayMode !== "expanded") return;
+      alignTranslationUnderCard();
+      if (!isTauriEnv) return;
       try {
-        const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-        const win = getCurrentWindow();
         if (!(window as any).__baseWinSize) {
           (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
         }
-        alignTranslationUnderCard();
         const rect = transOverlay.getBoundingClientRect();
         const fullOverlayHeight = Math.max(rect.height, transOverlay.scrollHeight, transOverlay.offsetHeight);
         const neededWinH = Math.ceil(rect.top + fullOverlayHeight + 22);
         const maxScreenH = (window.screen?.availHeight || 1080) - 16;
         const targetW = Math.max((window as any).__baseWinSize.w, Math.ceil(rect.right + 16), window.innerWidth);
         const targetH = Math.max((window as any).__baseWinSize.h, Math.min(maxScreenH, neededWinH));
-        await win.setSize(new LogicalSize(targetW, targetH));
+        await appWindow.setSize(new LogicalSize(targetW, targetH));
       } catch {}
     };
 
@@ -953,9 +983,8 @@ async function initGuppyViewer() {
       if (!zoomLevels.includes(mZoom)) mZoom = 100;
 
       const resizeTauriWindowForZoom = async (pct: number) => {
+        if (!isTauriEnv) return;
         try {
-          const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-          const win = getCurrentWindow();
           if (!(window as any).__baseWinSize) {
             (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
           }
@@ -965,7 +994,7 @@ async function initGuppyViewer() {
           const maxH = Math.min(920, (window.screen?.availHeight || 900) - 40);
           const newW = pct === 100 ? base.w : (pct < 100 ? Math.max(220, Math.round(base.w * scale)) : Math.min(maxW, Math.max(base.w, Math.round(520 * scale + 40))));
           const newH = pct === 100 ? base.h : (pct < 100 ? Math.max(180, Math.round(base.h * scale)) : Math.min(maxH, Math.max(base.h, Math.round(base.h * (1 + (scale - 1) * 0.35)))));
-          await win.setSize(new LogicalSize(newW, newH));
+          await appWindow.setSize(new LogicalSize(newW, newH));
         } catch (err) {
           console.warn("Не вдалося змінити розмір вікна:", err);
         }
@@ -984,7 +1013,7 @@ async function initGuppyViewer() {
         }
         const gridEl = modalContent.querySelector(".meta-grid") as HTMLElement | null;
         if (gridEl) {
-          gridEl.style.gridTemplateColumns = pct >= 150 ? "1fr" : "1fr 1fr";
+          gridEl.style.gridTemplateColumns = (pct >= 150 || window.innerWidth <= 640) ? "1fr" : "1fr 1fr";
           gridEl.style.gap = `${Math.round(8 * scale)}px`;
         }
         modalTitle.style.fontSize = `${(13 * scale).toFixed(2)}px`;
@@ -1050,12 +1079,17 @@ async function initGuppyViewer() {
       const translateMetaVal = (s: string) =>
         s.replace(/\b(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal|Fairy|Dragon|Colorless|Pokémon|Trainer|Energy)\b/g, (m) => uaElemMap[m] || m);
 
+      const cardSupertype = String(meta["supertype"] ?? c["supertype"] ?? "").trim();
       let itemsHtml = "";
       for (const [key, label, fullWidth] of fieldLabels) {
         let val = meta[key] ?? c[key];
         if (val === null || val === undefined) continue;
         let strVal = String(val).trim();
         if (!strVal || strVal === "None" || strVal === "null") continue;
+        if (key === "rules_summary" && (cardSupertype === "Тренер" || cardSupertype === "Trainer" || cardSupertype === "Енергія" || cardSupertype === "Energy")) {
+          strVal = strVal.replace(/^Покемон:\s*[^.]+?\.\s*/i, "").trim();
+          if (!strVal) continue;
+        }
         if (key === "price_estimate_2026_uah") strVal = `${strVal} грн`;
         if (key === "market_price_2026") strVal = `${strVal} USD`;
         strVal = translateMetaVal(strVal);
@@ -1680,6 +1714,8 @@ async function initGuppyViewer() {
     };
     filterSeqIndex = 0;
     recentShownIds = [];
+    activeDeckBrowseIds = [];
+    activeDeckBrowseIdx = 0;
     localStorage.setItem("guppy_card_filter", JSON.stringify(activeFilter));
     updateFilterIndicator();
     filterModal.classList.add("hidden");
@@ -1690,6 +1726,8 @@ async function initGuppyViewer() {
     activeFilter = defaultFilterState();
     filterSeqIndex = 0;
     recentShownIds = [];
+    activeDeckBrowseIds = [];
+    activeDeckBrowseIdx = 0;
     localStorage.removeItem("guppy_card_filter");
     activeAppliedGameModeId = "";
     localStorage.removeItem("guppy_applied_game_mode");
@@ -1943,15 +1981,23 @@ async function initGuppyViewer() {
     `;
   };
 
+  let deckFormState = {
+    element: "auto",
+    archetype: "balanced",
+    yearFrom: "",
+    yearTo: "2026",
+    preferFavorites: false,
+  };
+
   const attachDeckEvents = () => {
     document.querySelectorAll<HTMLElement>(".deck-card-row").forEach((row) => {
       row.onclick = async () => {
         const cid = row.getAttribute("data-card-id");
         if (!cid) return;
         try {
-          const card = await invoke<any>("get_card_by_id", { id: cid });
+          const card = await invoke<any>("get_card_by_id", { cardId: cid });
           if (card) {
-            await renderCardData(card);
+            await renderWithFav(card);
             gameModesModal!.classList.add("hidden");
           }
         } catch (err) {
@@ -1969,25 +2015,28 @@ async function initGuppyViewer() {
           (e) => `${e.count}x ${e.name_uk} (${e.name_en}) [${e.set_info}]`
         ),
       ];
-      navigator.clipboard?.writeText(lines.join("\n"));
+      navigator.clipboard?.writeText(lines.join("\n")).catch(() => {});
       const btn = document.getElementById("btn-copy-decklist");
       if (btn) btn.textContent = "✅ Скопійовано!";
     });
 
     document.getElementById("btn-browse-deck-3d")?.addEventListener("click", async () => {
       if (!lastGeneratedDeck || lastGeneratedDeck.entries.length === 0) return;
-      const firstId = lastGeneratedDeck.entries[0].card_id;
+      activeDeckBrowseIds = lastGeneratedDeck.entries.map((e) => e.card_id);
+      activeDeckBrowseIdx = 1 % activeDeckBrowseIds.length;
+      const firstId = activeDeckBrowseIds[0];
       try {
-        const card = await invoke<any>("get_card_by_id", { id: firstId });
+        const card = await invoke<any>("get_card_by_id", { cardId: firstId });
         if (card) {
-          await renderCardData(card);
+          await renderWithFav(card);
           gameModesModal!.classList.add("hidden");
         }
       } catch {}
     });
   };
 
-  const renderGameModeDetails = (modeId: string) => {
+  const renderGameModeDetails = (modeId: string, preserveForm = false) => {
+    const modeChanged = selectedGameModeId !== modeId;
     selectedGameModeId = modeId;
     localStorage.setItem("guppy_selected_game_mode", modeId);
     const mode = GAME_MODES.find((m) => m.id === modeId) || GAME_MODES[0];
@@ -2004,7 +2053,7 @@ async function initGuppyViewer() {
       tabsBar.querySelectorAll<HTMLButtonElement>(".gm-tab-btn").forEach((b) => {
         b.onclick = () => {
           const id = b.getAttribute("data-gm-id") || "standard";
-          renderGameModeDetails(id);
+          renderGameModeDetails(id, false);
         };
       });
     }
@@ -2012,7 +2061,12 @@ async function initGuppyViewer() {
     const body = document.getElementById("gm-modal-body");
     if (body) {
       const isApplied = activeAppliedGameModeId === mode.id;
-      const defaultYearFrom = mode.id === "standard" ? "2024" : mode.id === "expanded" || mode.id === "glc" ? "2011" : "1999";
+      const defaultYearFrom = mode.id === "standard" || mode.id === "prerelease" ? "2024" : mode.id === "expanded" || mode.id === "glc" ? "2011" : "1999";
+      const curYearFrom = preserveForm && !modeChanged && deckFormState.yearFrom ? deckFormState.yearFrom : defaultYearFrom;
+      const curYearTo = preserveForm && !modeChanged && deckFormState.yearTo ? deckFormState.yearTo : "2026";
+      const curElem = preserveForm ? deckFormState.element : "auto";
+      const curArch = preserveForm ? deckFormState.archetype : "balanced";
+      const curFav = preserveForm ? deckFormState.preferFavorites : false;
       const deckBlock = lastGeneratedDeck && lastGeneratedDeck.mode_id === mode.id ? renderDeckEntriesHtml(lastGeneratedDeck) : `<div id="deck-output-slot"></div>`;
 
       body.innerHTML = `
@@ -2058,15 +2112,15 @@ async function initGuppyViewer() {
             <div class="db-field">
               <label>📅 Рік випуску (Від — До)</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" id="db-year-from" min="1996" max="2026" value="${defaultYearFrom}" class="db-num-input" />
+                <input type="number" id="db-year-from" min="1996" max="2026" value="${curYearFrom}" class="db-num-input" />
                 <span style="color:#94a3b8;">—</span>
-                <input type="number" id="db-year-to" min="1996" max="2026" value="2026" class="db-num-input" />
+                <input type="number" id="db-year-to" min="1996" max="2026" value="${curYearTo}" class="db-num-input" />
               </div>
             </div>
 
             <div class="db-field" style="justify-content:flex-end;">
               <label class="db-chk-label">
-                <input type="checkbox" id="db-prefer-fav" />
+                <input type="checkbox" id="db-prefer-fav" ${curFav ? "checked" : ""} />
                 <span>⭐ Пріоритет моїх улюблених карток</span>
               </label>
             </div>
@@ -2095,13 +2149,18 @@ async function initGuppyViewer() {
         </details>
       `;
 
+      const elemSel = document.getElementById("db-element") as HTMLSelectElement | null;
+      if (elemSel) elemSel.value = curElem;
+      const archSel = document.getElementById("db-archetype") as HTMLSelectElement | null;
+      if (archSel) archSel.value = curArch;
+
       attachDeckEvents();
     }
   };
 
   document.getElementById("btn-game-modes")?.addEventListener("click", (e) => {
     e.stopPropagation();
-    renderGameModeDetails(activeAppliedGameModeId || selectedGameModeId || "standard");
+    renderGameModeDetails(activeAppliedGameModeId || selectedGameModeId || "standard", true);
     gameModesModal!.classList.remove("hidden");
   });
 
@@ -2117,9 +2176,19 @@ async function initGuppyViewer() {
     const btn = document.getElementById("btn-generate-deck") as HTMLButtonElement | null;
     const elemVal = (document.getElementById("db-element") as HTMLSelectElement)?.value || "auto";
     const archVal = (document.getElementById("db-archetype") as HTMLSelectElement)?.value || "balanced";
-    const yFrom = Number((document.getElementById("db-year-from") as HTMLInputElement)?.value || 0) || null;
-    const yTo = Number((document.getElementById("db-year-to") as HTMLInputElement)?.value || 0) || null;
+    const yFromRaw = (document.getElementById("db-year-from") as HTMLInputElement)?.value || "";
+    const yToRaw = (document.getElementById("db-year-to") as HTMLInputElement)?.value || "";
+    const yFrom = Number(yFromRaw || 0) || null;
+    const yTo = Number(yToRaw || 0) || null;
     const prefFav = Boolean((document.getElementById("db-prefer-fav") as HTMLInputElement)?.checked);
+
+    deckFormState = {
+      element: elemVal,
+      archetype: archVal,
+      yearFrom: yFromRaw,
+      yearTo: yToRaw,
+      preferFavorites: prefFav,
+    };
 
     if (btn) {
       btn.disabled = true;
@@ -2137,8 +2206,11 @@ async function initGuppyViewer() {
           prefer_favorites: prefFav,
         },
       });
+      if (!result || !Array.isArray(result.entries)) {
+        throw new Error("Некоректна відповідь генератора колоди");
+      }
       lastGeneratedDeck = result;
-      renderGameModeDetails(selectedGameModeId);
+      renderGameModeDetails(selectedGameModeId, true);
     } catch (err) {
       alert("Помилка генерації колоди: " + err);
     } finally {
@@ -2161,6 +2233,8 @@ async function initGuppyViewer() {
     if (elemVal && elemVal !== "auto") activeFilter.elements = [elemVal];
 
     activeAppliedGameModeId = mode.id;
+    activeDeckBrowseIds = [];
+    activeDeckBrowseIdx = 0;
     localStorage.setItem("guppy_applied_game_mode", activeAppliedGameModeId);
     localStorage.setItem("guppy_card_filter", JSON.stringify(activeFilter));
     filterSeqIndex = 0;
@@ -2174,6 +2248,8 @@ async function initGuppyViewer() {
   document.getElementById("btn-reset-gm-filter")?.addEventListener("click", async () => {
     activeAppliedGameModeId = "";
     lastGeneratedDeck = null;
+    activeDeckBrowseIds = [];
+    activeDeckBrowseIdx = 0;
     localStorage.removeItem("guppy_applied_game_mode");
     activeFilter = defaultFilterState();
     localStorage.removeItem("guppy_card_filter");
@@ -2185,12 +2261,44 @@ async function initGuppyViewer() {
     await loadRandom();
   });
 
+  // Зум виключно для 3D-картки (тулбар завжди залишається 1:1)
+  const bZoom = document.getElementById("btn-zoom");
+  const valZoom = document.getElementById("zoom-val");
+  const zoomSteps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+  let curZIdx = 3; // старт зі 100%
+
+  bZoom?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    curZIdx = (curZIdx + 1) % zoomSteps.length;
+    const targetScale = zoomSteps[curZIdx];
+    if (valZoom) valZoom.textContent = `${Math.round(targetScale * 100)}%`;
+
+    (window as any).currentCardZoom = targetScale;
+
+    if (isTauriEnv) {
+      try {
+        const cardDisplayW = Math.round(330 * targetScale);
+        const cardDisplayH = Math.round(460 * targetScale);
+        const newW = Math.max(390, cardDisplayW + 36);
+        const newH = Math.max(360, Math.min(window.screen.availHeight - 40, cardDisplayH + 240));
+        await appWindow.setSize(new LogicalSize(newW, newH));
+      } catch {}
+    }
+
+    resetToCenter();
+  });
+
   // Старт
   resetToCenter();
 
   try {
-    const def = await invoke<any>("get_card_by_id", { cardId: "bw10-29" });
-    await renderWithFav(def);
+    if (isFilterActive(activeFilter)) {
+      await loadRandom();
+    } else {
+      const def = await invoke<any>("get_card_by_id", { cardId: "bw10-29" });
+      await renderWithFav(def);
+    }
   } catch {
     await loadRandom();
   }
@@ -2198,221 +2306,7 @@ async function initGuppyViewer() {
 
 initGuppyViewer();
 
-// === Обробка кнопок вікна (Tauri v2) та циклічний Зум ===
-(async () => {
-  try {
-    const win = getCurrentWindow();
-
-    const btnMin = document.getElementById("btn-min") || document.getElementById("btn-minimize");
-    if (btnMin) {
-      btnMin.onclick = async (e) => {
-        e.stopPropagation();
-        await win.minimize();
-      };
-    }
-
-    const btnMax = document.getElementById("btn-max") || document.getElementById("btn-maximize");
-    if (btnMax) {
-      btnMax.onclick = async (e) => {
-        e.stopPropagation();
-        const maxed = await win.isMaximized();
-        if (maxed) {
-          await win.unmaximize();
-        } else {
-          await win.maximize();
-        }
-      };
-    }
-
-    const btnClose = document.getElementById("btn-close");
-    if (btnClose) {
-      btnClose.onclick = async (e) => {
-        e.stopPropagation();
-        await win.close();
-      };
-    }
-
-    const zoomBtn = document.getElementById("btn-zoom");
-    const zoomVal = document.getElementById("zoom-val");
-    const levels = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-    let zIdx = 0;
-
-    if (zoomBtn) {
-      zoomBtn.onclick = (e) => {
-        e.stopPropagation();
-        zIdx = (zIdx + 1) % levels.length;
-        const targetZoom = levels[zIdx];
-        if (zoomVal) zoomVal.textContent = `${Math.round(targetZoom * 100)}%`;
-
-        const appEl = document.getElementById("app") || document.body;
-        if (appEl) (appEl as HTMLElement).style.transform = "none";
-      };
-    }
-  } catch (err) {
-    console.error("Window controls init error:", err);
-  }
-})();
-
-
-// === КЕРУВАННЯ ВІКНОМ ТА ЗУМ ===
-(async () => {
-  try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-
-    let isMaxState = false;
-
-    // Згортання
-    const minBtn = document.getElementById("btn-minimize") || document.getElementById("btn-min");
-    if (minBtn) {
-      minBtn.onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        await win.minimize();
-      };
-    }
-
-    // Розгортання / Повернення до віконного режиму
-    const maxBtn = document.getElementById("btn-maximize") || document.getElementById("btn-max");
-    if (maxBtn) {
-      maxBtn.onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const maxed = await win.isMaximized();
-        if (maxed || isMaxState) {
-          await win.unmaximize();
-          isMaxState = false;
-        } else {
-          await win.maximize();
-          isMaxState = true;
-        }
-      };
-    }
-
-    // Закриття
-    const closeBtn = document.getElementById("btn-close");
-    if (closeBtn) {
-      closeBtn.onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        await win.close();
-      };
-    }
-
-    // Кнопка 🔍 Зум (100% -> 125% -> 150% -> 175% -> 100%)
-    const zBtn = document.getElementById("btn-zoom");
-    const zVal = document.getElementById("zoom-val");
-    const scales = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-    let curScaleIdx = 0;
-
-    if (zBtn) {
-      zBtn.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        curScaleIdx = (curScaleIdx + 1) % scales.length;
-        const targetScale = scales[curScaleIdx];
-        if (zVal) zVal.textContent = `${Math.round(targetScale * 100)}%`;
-
-        const appEl = document.getElementById("app") || document.body;
-        if (appEl) (appEl as HTMLElement).style.transform = "none";
-      };
-    }
-  } catch (err) {
-    console.error("Window controls error:", err);
-  }
-})();
-
-// === НАДІЙНИЙ WINDOWS CONTROLLER & ЗУМ ===
-(async () => {
-  try {
-    const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
-    const appWin = getCurrentWindow();
-
-    // 1. Кнопки вікна
-    const bMin = document.getElementById("btn-minimize") || document.getElementById("btn-min");
-    if (bMin) {
-      bMin.onclick = async (e) => {
-        e.preventDefault();
-        await appWin.minimize();
-      };
-    }
-
-    let isMaxState = false;
-    const bMax = document.getElementById("btn-maximize") || document.getElementById("btn-max");
-    if (bMax) {
-      bMax.onclick = async (e) => {
-        e.preventDefault();
-        try {
-          const maxed = await appWin.isMaximized();
-          if (maxed || isMaxState) {
-            await appWin.unmaximize();
-            isMaxState = false;
-          } else {
-            await appWin.maximize();
-            isMaxState = false;
-          }
-        } catch {
-          await appWin.toggleMaximize();
-        }
-      };
-    }
-
-    const bClose = document.getElementById("btn-close");
-    if (bClose) {
-      bClose.onclick = async (e) => {
-        e.preventDefault();
-        await appWin.close();
-      };
-    }
-
-    // 2. Зум виключно для 3D-картки (тулбар і кнопки вікна завжди залишаються 1:1)
-    const bZoom = document.getElementById("btn-zoom");
-    const valZoom = document.getElementById("zoom-val");
-    const zoomSteps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-    let curZIdx = 3; // старт зі 100%
-
-    if (bZoom) {
-      bZoom.onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        curZIdx = (curZIdx + 1) % zoomSteps.length;
-        const targetScale = zoomSteps[curZIdx];
-        if (valZoom) valZoom.textContent = `${Math.round(targetScale * 100)}%`;
-
-        const appEl = document.getElementById("app") || document.body;
-        if (appEl) (appEl as HTMLElement).style.transform = "none";
-
-        (window as any).currentCardZoom = targetScale;
-
-        // Адаптуємо розмір вікна, зберігаючи достатню ширину для кнопок керування вікном
-        try {
-          const cardDisplayW = Math.round(330 * targetScale);
-          const cardDisplayH = Math.round(460 * targetScale);
-          const newW = Math.max(390, cardDisplayW + 36);
-          const newH = Math.max(360, Math.min(window.screen.availHeight - 40, cardDisplayH + 240));
-          await appWin.setSize(new LogicalSize(newW, newH));
-        } catch (err) {}
-
-        setTimeout(() => {
-          (window as any).resetToCenter?.();
-        }, 50);
-      };
-    }
-
-    // 3. Автоматичний старт першої картки, якщо сцена порожня
-    setTimeout(() => {
-      const diceBtn = document.getElementById("btn-next-card");
-      if (diceBtn) {
-        diceBtn.click();
-      }
-    }, 150);
-
-  } catch (err) {
-    console.error("Помилка ініціалізації контролерів:", err);
-  }
-})();
-
-// === ПЕРЕМИКАННЯ ВИДИМОСТІ ТУЛБАРА ПО ЗЕЛЕНОМУ КРУЖЕЧКУ ===
+// === ПЕРЕМИКАННЯ ВИДИМОСТІ ТУЛБАРА ПО ПОКЕБОЛУ ===
 (() => {
   const bindGreenBtn = () => {
     const btn = document.getElementById("green-bar-toggle");
@@ -2433,13 +2327,14 @@ initGuppyViewer();
       isHidden = !isHidden;
       if (isHidden) {
         header.setAttribute("data-bar-hidden", "true");
-        header.style.setProperty("display", "none", "important");
+        header.classList.add("bar-hidden");
         document.body.classList.add("toolbar-is-hidden");
       } else {
         header.removeAttribute("data-bar-hidden");
-        header.style.setProperty("display", "flex", "important");
+        header.classList.remove("bar-hidden");
         document.body.classList.remove("toolbar-is-hidden");
       }
+      requestAnimationFrame(() => (window as any).resetToCenter?.());
     };
 
     btn.addEventListener("click", toggleFn, true);
@@ -2514,7 +2409,7 @@ initGuppyViewer();
         btn.style.boxShadow = "none";
         btn.style.borderColor = "";
       } else {
-        if (valEl) valEl.textContent = `${sec}с`;
+        if (valEl) valEl.textContent = ` ${sec}с`;
         btn.style.boxShadow = "0 0 8px rgba(251, 191, 36, 0.5)";
         btn.style.borderColor = "#fbbf24";
         timerId = setInterval(triggerAnimatedNext, sec * 1000);
@@ -2544,12 +2439,13 @@ document.addEventListener("click", async (e) => {
   }
 });
 
-// Менеджер завантаження повної офлайн-бази зображень на диск
+// Менеджер офлайн-бази (диск у Tauri / PWA-кеш у веб-версії)
 (() => {
   const fmtBytes = (b: number) => {
-    if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(2) + " ГБ";
-    if (b >= 1024 ** 2) return (b / 1024 ** 2).toFixed(1) + " МБ";
-    return Math.round(b / 1024) + " КБ";
+    const num = Number(b || 0);
+    if (num >= 1024 ** 3) return (num / 1024 ** 3).toFixed(2) + " ГБ";
+    if (num >= 1024 ** 2) return (num / 1024 ** 2).toFixed(1) + " МБ";
+    return Math.round(num / 1024) + " КБ";
   };
 
   let pollTimer: number | null = null;
@@ -2565,7 +2461,7 @@ document.addEventListener("click", async (e) => {
     panel.style.cssText = "margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.35); font-size:12px; color:#e2e8f0;";
     panel.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="color:#38bdf8;">💾 Офлайн-база зображень на диску</strong>
+        <strong style="color:#38bdf8;">${isTauriEnv ? "💾 Офлайн-база зображень на диску" : "💾 Офлайн-кеш веб-версії (PWA)"}</strong>
         <button type="button" id="offline-panel-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:13px;">✕</button>
       </div>
       <div id="offline-stats-text" style="color:#cbd5e1; line-height:1.45; margin-bottom:8px;">Завантаження статистики...</div>
@@ -2573,13 +2469,13 @@ document.addEventListener("click", async (e) => {
         <div id="offline-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg,#0284c7,#38bdf8); transition:width 0.3s;"></div>
       </div>
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-        <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-size:11.5px; color:#94a3b8;">
+        ${isTauriEnv ? `<label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-size:11.5px; color:#94a3b8;">
           <input type="checkbox" id="offline-hd-toggle" /> HD якість (~8.6 ГБ замість ~3.8 ГБ)
-        </label>
+        </label>` : ""}
         <div style="margin-left:auto; display:flex; gap:6px;">
-          <button type="button" id="offline-start-btn" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Завантажити</button>
-          <button type="button" id="offline-stop-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(120,53,15,0.4); color:#fcd34d; display:none;">⏸️ Зупинити</button>
-          <button type="button" id="offline-clear-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(239,68,68,0.4); background:rgba(127,29,29,0.4); color:#fca5a5;">🗑️ Очистити</button>
+          ${isTauriEnv ? `<button type="button" id="offline-start-btn" class="filter-btn-primary" style="padding:5px 10px; font-size:11.5px; cursor:pointer;">⬇️ Завантажити</button>
+          <button type="button" id="offline-stop-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(120,53,15,0.4); color:#fcd34d; display:none;">⏸️ Зупинити</button>` : ""}
+          <button type="button" id="offline-clear-btn" style="padding:5px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(239,68,68,0.4); background:rgba(127,29,29,0.4); color:#fca5a5;">🗑️ Очистити кеш</button>
         </div>
       </div>
     `;
@@ -2605,9 +2501,17 @@ document.addEventListener("click", async (e) => {
   const refreshStats = async () => {
     try {
       const s = await invoke<any>("get_offline_cache_stats");
+      const cachedCount = Number(s?.cached_count ?? 0);
+      const totalCards = Number(s?.total_cards ?? s?.total_count ?? 0);
+      const usedBytes = Number(s?.used_bytes ?? 0);
+      const estStdBytes = Number(s?.est_std_bytes ?? 0);
+      const estHdBytes = Number(s?.est_hd_bytes ?? 0);
+      const statusMsg = String(s?.status_msg ?? "");
+      const cachePath = String(s?.cache_path ?? "");
+
       const btn = document.getElementById("btn-offline-db");
       if (btn) {
-        btn.textContent = s.used_bytes > 0 ? `📥 Офлайн (${fmtBytes(s.used_bytes)})` : "📥 Офлайн-база";
+        btn.textContent = usedBytes > 0 ? `📥 Офлайн (${fmtBytes(usedBytes)})` : "📥 Офлайн-база";
       }
       const statsEl = document.getElementById("offline-stats-text");
       const barEl = document.getElementById("offline-progress-bar");
@@ -2615,17 +2519,17 @@ document.addEventListener("click", async (e) => {
       const stopBtn = document.getElementById("offline-stop-btn") as HTMLButtonElement | null;
 
       if (statsEl && barEl) {
-        const pct = s.total_cards > 0 ? Math.min(100, (s.cached_count / s.total_cards) * 100) : 0;
+        const pct = totalCards > 0 ? Math.min(100, (cachedCount / totalCards) * 100) : 0;
         barEl.style.width = pct.toFixed(1) + "%";
         statsEl.innerHTML = `
-          Завантажено: <b>${s.cached_count.toLocaleString("uk-UA")}</b> з <b>${s.total_cards.toLocaleString("uk-UA")}</b> карток (${pct.toFixed(1)}%)<br/>
-          Зайнято на диску: <b style="color:#38bdf8;">${fmtBytes(s.used_bytes)}</b> • Повна база займе: <b>~${fmtBytes(s.est_std_bytes)}</b> (Стандарт) або <b>~${fmtBytes(s.est_hd_bytes)}</b> (HD)<br/>
-          <span style="font-size:10.5px; color:#38bdf8;">${s.status_msg ? s.status_msg + " • " : ""}</span><span style="font-size:10.5px; color:#64748b;">Папка: ${s.cache_path}</span>
+          Завантажено: <b>${cachedCount.toLocaleString("uk-UA")}</b> з <b>${totalCards.toLocaleString("uk-UA")}</b> карток (${pct.toFixed(1)}%)<br/>
+          Зайнято: <b style="color:#38bdf8;">${fmtBytes(usedBytes)}</b>${estStdBytes > 0 ? ` • Повна база зображень: <b>~${fmtBytes(estStdBytes)}</b> (Стандарт) або <b>~${fmtBytes(estHdBytes)}</b> (HD)` : ""}<br/>
+          <span style="font-size:10.5px; color:#38bdf8;">${statusMsg ? statusMsg + " • " : ""}</span><span style="font-size:10.5px; color:#64748b;">${cachePath ? "Сховище: " + cachePath : ""}</span>
         `;
       }
       if (startBtn && stopBtn) {
-        startBtn.style.display = s.is_downloading ? "none" : "inline-block";
-        stopBtn.style.display = s.is_downloading ? "inline-block" : "none";
+        startBtn.style.display = s?.is_downloading ? "none" : "inline-block";
+        stopBtn.style.display = s?.is_downloading ? "inline-block" : "none";
       }
     } catch (e) {
       console.warn("offline stats error:", e);
@@ -2650,3 +2554,4 @@ document.addEventListener("click", async (e) => {
     }
   });
 })();
+
