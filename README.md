@@ -48,9 +48,9 @@
 
 | Версія | Платформа | Можливості та перевірка | Завантажити |
 | :--- | :--- | :--- | :--- |
-| **⚡ Варіант B — Native Kotlin** | Android 8+ (`API 26–35`) | Ультралегкий APK (**1.95 MiB**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`, окремий портретний макет), швидке перемикання `1 / 2 / 5 / 10 с`, живі шпалери (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
-| **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ (`aarch64` + `armv7`) | Повний 3D PixiJS (`83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + вбудований каталог `cards_web.json.gz` + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
-| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (`Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
+| **⚡ Варіант B — Native Kotlin** | Android 8+ (`API 26–35`) | Ультралегкий APK (**2.09 MiB**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`, окремий портретний макет), швидке перемикання `1 / 2 / 5 / 10 с`, живі шпалери (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
+| **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ (`aarch64` + `armv7`) | Повний 3D PixiJS (**25.43 MiB**, `83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + вбудований каталог `cards_web.json.gz` + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
+| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (**0.43 MiB**, `Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
 
 📘 **Встановлення, підпис і шпалери:** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)  
 🏪 **Безпека, сертифікати, `.aab` та чекліст подачі в Google Play і App Store:** [docs/STORE_SUBMISSION.md](docs/STORE_SUBMISSION.md)
@@ -129,6 +129,26 @@
 | `guppylm_cards.db.gz` (у репозиторії) | **7.84 МБ** *(було 10.06 МБ, −22%)* |
 | `public/cards_web.json.gz` (20 635 карток + `tcgdex_pricing`) | **4.65 МБ** *(було 48.37 МБ JSON, −90%)* |
 | Сорочка картки (`card_back.webp`) | **60 КБ** *(було 900 КБ PNG, −93%)* |
+
+---
+
+## 📂 Структура проєкту
+
+```text
+cardbase/
+├── src/                         # Фронтенд 3D-переглядача (TypeScript, PixiJS, GSAP, веб-міст)
+├── public/                      # Web/PWA ресурси (cards_web.json.gz, sw.js, manifest.json, og-preview.png, privacy.html)
+├── src-tauri/                   # Rust-бекенд Tauri v2, SQLite-база (guppylm_cards.db.gz), CSP та іконки
+├── mobile/
+│   ├── android-native/          # Варіант B: нативний Kotlin-додаток, 4-рівневі віджети (1×1→Full), живі шпалери
+│   ├── tauri-android-extras/    # Скрипт ін'єкції віджетів, шпалер, R8 та network_security_config у Tauri Android
+│   └── ios-native/              # iPhone/iPad: SwiftUI + WidgetKit + AppIntents + PrivacyInfo.xcprivacy
+├── docs/                        # Документація (MOBILE_SIGNING_AND_INSTALL.md, STORE_SUBMISSION.md) та банери (assets/)
+├── .github/                     # CI/CD workflows (Web/PWA, Windows/Linux, Android/iOS + Emulator QA) та шаблони Issue
+├── PRIVACY_POLICY.md            # Двомовна політика конфіденційності (UK/EN)
+├── CHANGELOG.md                 # Історія змін і метрики оптимізації
+└── CONTRIBUTING.md              # Правила внеску та стандарти перекладу
+```
 
 ---
 

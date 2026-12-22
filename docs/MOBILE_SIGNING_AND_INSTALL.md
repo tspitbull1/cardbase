@@ -4,9 +4,9 @@
 
 | Версія | Файл у Release `v0.1.0` | Package / Bundle ID | Особливості |
 | :--- | :--- | :--- | :--- |
-| **Варіант B — Android Native Kotlin** | `GuppyCard-Native-Android-v0.1.0.apk` (+ `.aab` в CI) | `com.guppylm.cardbase.nativeapp` | Ультралегкий (**1.95 MiB APK**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`), швидкий таймер `1–10 с`, живі шпалери (0% CPU при вимкненому екрані). |
-| **Варіант A — Android Tauri v2** | `GuppyCard-Tauri-Android-v0.1.0.apk` (+ `.aab` в CI) | `com.guppylm.widget` | Повний 3D-інтерфейс PixiJS (`83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + `aarch64/armv7` + вбудований `cards_web.json.gz` **+ ті самі нативні віджет і живі шпалери**. |
-| **iPhone / iPad (iOS 16+)** | `GuppyCard-iOS-v0.1.0-unsigned.ipa` | `com.guppylm.cardbase.ios` | Нативний SwiftUI + `WidgetKit` (Home Screen `Small/Medium/Large` + Lock Screen `Circular/Rectangular/Inline`) + `PrivacyInfo.xcprivacy` + `AppIntents` для автошпалер у Shortcuts + Photo Shuffle. |
+| **Варіант B — Android Native Kotlin** | `GuppyCard-Native-Android-v0.1.0.apk` (+ `.aab` в CI) | `com.guppylm.cardbase.nativeapp` | Ультралегкий (**2.09 MiB APK**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`), швидкий таймер `1–10 с`, живі шпалери (0% CPU при вимкненому екрані). |
+| **Варіант A — Android Tauri v2** | `GuppyCard-Tauri-Android-v0.1.0.apk` (+ `.aab` в CI) | `com.guppylm.widget` | Повний 3D-інтерфейс PixiJS (**25.43 MiB**, `83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + `aarch64/armv7` + вбудований `cards_web.json.gz` **+ ті самі нативні віджет і живі шпалери**. |
+| **iPhone / iPad (iOS 16+)** | `GuppyCard-iOS-v0.1.0-unsigned.ipa` | `com.guppylm.cardbase.ios` | Нативний SwiftUI + `WidgetKit` (**0.43 MiB**, Home `Small/Medium/Large` + Lock `Circular/Rectangular/Inline`) + `PrivacyInfo.xcprivacy` + `AppIntents` для автошпалер у Shortcuts + Photo Shuffle. |
 
 ---
 
@@ -37,35 +37,10 @@
 
 ---
 
-## 🔐 Ліцензії, сертифікати та подача на маркети
+## 🔐 Встановлення, підпис та подача на маркети
 
-📘 **Повний чекліст безпеки, декларації Google Play Data Safety, FGS, App Store PrivacyInfo та готові описи для маркетів:** [docs/STORE_SUBMISSION.md](STORE_SUBMISSION.md)  
-🔒 **Політика конфіденційності (HTTPS):** [https://tspitbull1.github.io/cardbase/privacy.html](https://tspitbull1.github.io/cardbase/privacy.html) ([PRIVACY_POLICY.md](../PRIVACY_POLICY.md))
-
-### 1. Android — Постійний Release Keystore (для Google Play `.aab` та оновлень без перевстановлення)
-
-За замовчуванням CI підписує тестові APK/AAB тимчасовим ключем (`ci-test`), щоб ви могли одразу встановити й протестувати обидва варіанти. Для продакшн-підпису та публікації в **Google Play** (одноразовий внесок $25):
-
-```bash
-keytool -genkeypair -v -keystore guppycard-release.jks -storetype PKCS12 \
-  -alias guppycard -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=GuppyCard, OU=Cardbase, O=GuppyCard Project, C=UA"
-
-base64 -w 0 guppycard-release.jks > keystore.b64
-```
-
-Додайте **4 секрети** в `GitHub → Settings → Secrets and variables → Actions`:
-- `ANDROID_KEYSTORE_BASE64` — вміст `keystore.b64`
-- `ANDROID_KEYSTORE_PASSWORD` — пароль сховища
-- `ANDROID_KEY_ALIAS` — `guppycard`
-- `ANDROID_KEY_PASSWORD` — пароль ключа
-
-> ⚠️ **Ніколи не комітьте `.jks` у Git!** Після додавання секретів `build-mobile.yml` автоматично підписуватиме обидва APK та Google Play `.aab` вашим офіційним ключем.
-
-### 2. iPhone / iOS — Підпис Apple та встановлення `.ipa`
-
-Apple вимагає цифровий підпис для запуску будь-якого `.ipa` на реальному iPhone:
-- **Безкоштовно (для особистого тестування, оновлення раз на 7 днів):**
-  - Встановіть `GuppyCard-iOS-v0.1.0-unsigned.ipa` через **AltStore / SideStore / Sideloadly** (зі своїм Apple ID) або відкрийте `mobile/ios-native/` у **Xcode** (`xcodegen generate && open GuppyCardiOS.xcodeproj`), оберіть свій Personal Team і натисніть **Run** на підключеному iPhone.
-- **Офіційно для всіх користувачів (TestFlight / App Store):**
-  - Потрібен акаунт **Apple Developer Program ($99/рік)** із сертифікатом *Apple Distribution* та Provisioning Profiles для `com.guppylm.cardbase.ios` і `com.guppylm.cardbase.ios.widgets` (з увімкненим App Group `group.com.guppylm.cardbase`). Обидва таргети вже містять `PrivacyInfo.xcprivacy`, `ITSAppUsesNonExemptEncryption=false`, строгий ATS та `AppIcon-1024.png` без прозорості.
+- **Android (тестові APK із Release):** CI підписує тестові збірки тимчасовим ключем (`ci-test`), тому перед оновленням на нову CI-збірку видаліть старий APK. Для постійного підпису (оновлення без перевстановлення) та завантаження `.aab` у **Google Play** додайте 4 секрети Keystore у GitHub Actions — покрокові команди й усі відповіді для Google Play Console зібрано в [docs/STORE_SUBMISSION.md](STORE_SUBMISSION.md).
+- **iPhone / iPad (`.ipa`):**
+  - *Особисте тестування (безкоштовно, оновлення раз на 7 днів):* підпишіть `GuppyCard-iOS-v0.1.0-unsigned.ipa` через **AltStore / SideStore / Sideloadly** або відкрийте `mobile/ios-native/` у **Xcode** (`xcodegen generate && open GuppyCardiOS.xcodeproj`), оберіть свій Personal Team і натисніть **Run**.
+  - *Офіційна публікація (TestFlight / App Store):* інструкція щодо сертифікатів *Apple Distribution*, Provisioning Profiles (`group.com.guppylm.cardbase`), `PrivacyInfo.xcprivacy` і App Review Notes — у [docs/STORE_SUBMISSION.md](STORE_SUBMISSION.md).
+- **Політика конфіденційності (HTTPS):** [https://tspitbull1.github.io/cardbase/privacy.html](https://tspitbull1.github.io/cardbase/privacy.html) ([PRIVACY_POLICY.md](../PRIVACY_POLICY.md)).
