@@ -2,6 +2,7 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import gsap from "gsap";
 import { getCurrentWindow, invoke, isTauriEnv, LogicalSize } from "./tauriBridge";
+import { initOsAppInstallPrompt } from "./appInstallPrompt";
 
 interface SearchItem {
   id: string;
@@ -17,6 +18,7 @@ async function initGuppyViewer() {
   if (!isTauriEnv && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
+  initOsAppInstallPrompt(isTauriEnv);
   document.getElementById("foil-variant-bar")?.remove();
   const container = document.getElementById("canvas-container")!;
   const appWindow = getCurrentWindow();

@@ -180,11 +180,33 @@
         <div class="filter-footer info-modal-footer">
           <span style="font-size:11px; color:#94a3b8;">GuppyCard Widget • cardbase • <a href="https://tspitbull1.github.io/cardbase/privacy.html" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">Конфіденційність</a></span>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-open-app-downloads" class="filter-btn-secondary web-only" style="display:inline-flex; align-items:center; gap:5px; padding:6px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(56,189,248,0.45); background:rgba(14,116,144,0.28); color:#e0f2fe;">⬇️ Завантажити додаток</button>
             <button type="button" id="btn-offline-db" class="filter-btn-secondary" style="display:inline-flex; align-items:center; gap:5px; padding:6px 10px; font-size:11.5px; cursor:pointer; border-radius:6px; border:1px solid rgba(148,163,184,0.3); background:rgba(30,41,59,0.7); color:#e2e8f0;">📥 Офлайн-база</button>
             <a href="https://github.com/tspitbull1/cardbase" target="_blank" rel="noopener noreferrer" id="btn-about-project" class="filter-btn-primary" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; font-size:11.5px; text-decoration:none; cursor:pointer;">
               <span>🌐 Про проєкт (GitHub)</span>
             </a>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Розумна плашка завантаження додатку під ОС користувача (лише у веб-браузері) -->
+    <div id="os-install-banner" class="os-install-banner web-only hidden" role="region" aria-label="Завантаження додатку"></div>
+
+    <!-- Модальне вікно завантаження додатку для всіх платформ -->
+    <div id="app-download-modal" class="modal-backdrop hidden">
+      <div class="modal-card dl-modal-card">
+        <div class="modal-header">
+          <div>
+            <h3 style="margin:0;">⬇️ Завантажити Pokémon Картки UA</h3>
+            <div id="app-download-modal-subtitle" class="dl-modal-subtitle">Windows, Linux, Android та iPhone</div>
+          </div>
+          <button type="button" id="btn-close-app-download" class="modal-close-btn">✕</button>
+        </div>
+        <div class="modal-body dl-modal-body" id="app-download-modal-body"></div>
+        <div class="filter-footer">
+          <span style="font-size:11px; color:#94a3b8;">Відкритий код MIT • HTTPS/TLS • 0 трекерів</span>
+          <a id="app-download-release-link" href="https://github.com/tspitbull1/cardbase/releases" target="_blank" rel="noopener noreferrer" class="filter-btn-secondary" style="text-decoration:none; font-size:11.5px; padding:5px 10px;">📦 Усі релізи на GitHub</a>
         </div>
       </div>
     </div>
