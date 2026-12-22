@@ -14,6 +14,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   android-native:
@@ -92,12 +94,23 @@ jobs:
           name: GuppyCard-Native-Android-AAB
           path: ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.aab
 
-      - name: Attach Native Android APK to Release v0.1.0
+      - name: Generate SLSA Build Provenance Attestations (Android Native)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.apk
+            ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.aab
+
+      - name: Attach Native Android APK & SHA256SUMS to Release v0.1.0
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk" --clobber
+          (cd "${RUNNER_TEMP}" && sha256sum GuppyCard-Native-Android-v0.1.0.apk GuppyCard-Native-Android-v0.1.0.aab > SHA256SUMS-android-native.txt)
+          cat "${RUNNER_TEMP}/SHA256SUMS-android-native.txt"
+          gh release upload v0.1.0 \
+            "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk" \
+            "${RUNNER_TEMP}/SHA256SUMS-android-native.txt" --clobber
 
   android-tauri:
     name: Variant A — Android Tauri v2 (3D PixiJS + Deck Builder + Widget + Wallpaper)
@@ -224,12 +237,23 @@ jobs:
           name: GuppyCard-Tauri-Android-AAB
           path: ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.aab
 
-      - name: Attach Tauri Android APK to Release v0.1.0
+      - name: Generate SLSA Build Provenance Attestations (Android Tauri)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.apk
+            ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.aab
+
+      - name: Attach Tauri Android APK & SHA256SUMS to Release v0.1.0
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk" --clobber
+          (cd "${RUNNER_TEMP}" && sha256sum GuppyCard-Tauri-Android-v0.1.0.apk GuppyCard-Tauri-Android-v0.1.0.aab > SHA256SUMS-android-tauri.txt)
+          cat "${RUNNER_TEMP}/SHA256SUMS-android-tauri.txt"
+          gh release upload v0.1.0 \
+            "${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk" \
+            "${RUNNER_TEMP}/SHA256SUMS-android-tauri.txt" --clobber
 
   ios-native:
     name: iOS Native SwiftUI + WidgetKit (Home & Lock Screen + Shortcuts)
@@ -343,12 +367,21 @@ jobs:
           name: GuppyCard-iOS-IPA
           path: ${{ runner.temp }}/GuppyCard-iOS-v0.1.0-unsigned.ipa
 
-      - name: Attach iOS unsigned IPA to Release v0.1.0
+      - name: Generate SLSA Build Provenance Attestation (iOS IPA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: '${{ runner.temp }}/GuppyCard-iOS-v0.1.0-unsigned.ipa'
+
+      - name: Attach iOS unsigned IPA & SHA256SUMS to Release v0.1.0
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa" --clobber
+          (cd "${RUNNER_TEMP}" && shasum -a 256 GuppyCard-iOS-v0.1.0-unsigned.ipa > SHA256SUMS-ios.txt)
+          cat "${RUNNER_TEMP}/SHA256SUMS-ios.txt"
+          gh release upload v0.1.0 \
+            "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa" \
+            "${RUNNER_TEMP}/SHA256SUMS-ios.txt" --clobber
 
   android-emulator-test:
     name: Emulator QA — Android 14 (API 34 KVM) Native + Tauri

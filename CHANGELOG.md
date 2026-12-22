@@ -31,6 +31,10 @@
 - **Усунено накладання тексту на картку на всіх платформах (`src/main.ts`, `src/style.css`, `widget_medium.xml`, `GuppyCardWidgets.swift`):**
   - У веб/Tauri плашка перекладу тепер **завжди** починається строго під нижнім краєм картки (`cardBottomY + 8px`) без перекриття: у режимі **`📜 Текст`** екран фіксований із внутрішнім скролом плашки, а в режимі **`🔒 Текст`** у браузері весь текст розгортається **повністю без внутрішньої прокрутки на всю сторінку сайту** (скролиться сама сторінка вниз разом із карткою).
   - В Android (`widget_medium.xml` для Native і Tauri) та iOS (`GuppyCardWidgets.swift` `.systemSmall`) замінено `FrameLayout`/`ZStack`-накладання підпису на вертикальні `LinearLayout`/`VStack`, тож підпис і кнопки завжди під карткою й не закривають арт.
+- **Сертифікація, підпис коду та криптографічна верифікація (`CODE_SIGNING_POLICY.md`, `build-installers.yml`, `build-mobile.yml`):**
+  - Створено `CODE_SIGNING_POLICY.md` (відповідно до вимог безкоштовної програми **SignPath Foundation**) та додано посилання `Code signing policy` у `README.md` й вікно завантажень `index.html`.
+  - Додано криптографічні **GitHub SLSA Build Provenance Attestations** (`actions/attest-build-provenance@v2`) і файли **`SHA256SUMS-*.txt`** для всіх десктопних і мобільних інсталяторів (`.exe`, `.msi`, `.AppImage`, `.deb`, `.rpm`, `.apk`, `.aab`, `.ipa`), а також готову авто-інтеграцію підпису Windows через **SignPath Foundation** та **Certum/PFX**.
+  - Створено покроковий довідник безкоштовної сертифікації та подачі на перевірку SmartScreen/F-Droid: `docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md`.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
 
 ---
