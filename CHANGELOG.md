@@ -24,6 +24,10 @@
   - Додано модальне вікно **«⬇️ Завантажити додаток»** (також доступне з `ℹ️ Інфо`), яке підсвічує систему користувача першою, підтримує `beforeinstallprompt` (PWA) та автоматично підтягує посилання з останнього GitHub Release.
 - **Виправлено прокручування тексту картки у веб- та мобільному браузері (`src/style.css`, `src/main.ts`):**
   - Правила `overflow: visible` / `min-height: fit-content` для режиму `🔒 Текст` тепер діють лише у десктопному Tauri (де можна розтягнути вікно ОС); у веб- і мобільному браузері панель залишається в межах `visualViewport` із плавним вертикальним прокручуванням (`min-height: 0`, `overflow-y: auto`, `touch-action: pan-y`, `overscroll-behavior: contain`) та урахуванням висоти нижньої плашки завантаження.
+- **Повна сумісність веб/PWA на iOS (iPhone / iPad Safari та Home Screen PWA):**
+  - Додано pure-JS fallback `fflate` (`gunzipSync`) у `src/tauriBridge.ts` для розпакування `cards_web.json.gz` на будь-яких версіях iOS Safari / WebView без `DecompressionStream`.
+  - Виправлено краш `requestFullscreen()` на iPhone Safari (додано перевірку `webkitRequestFullscreen` + коректний fallback перемикання панелі).
+  - Додано `viewport-fit=cover`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style="black-translucent"`, відступи `env(safe-area-inset-top/bottom)` під Dynamic Island / Notch / Home Indicator, `-webkit-backdrop-filter`, захист від автозуму Safari на полях вводу (`font-size: 16px` на iOS), детекцію iPadOS 13+ і перерахунок позиції при `orientationchange` та анімації адресної панелі Safari.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
 
 ---

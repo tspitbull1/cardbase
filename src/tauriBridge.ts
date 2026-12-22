@@ -3,6 +3,7 @@ import {
   getCurrentWindow as tauriGetCurrentWindow,
   LogicalSize,
 } from "@tauri-apps/api/window";
+import { gunzipSync } from "fflate";
 
 export { LogicalSize };
 
@@ -87,15 +88,23 @@ async function decodeCatalogResponse(resp: Response): Promise<any[]> {
   const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
   let parsed: unknown;
   if (isGzip) {
+    let decompressed = false;
     if (typeof DecompressionStream !== "undefined") {
-      const ds = new DecompressionStream("gzip");
-      const stream = new Blob([buf]).stream().pipeThrough(ds);
-      parsed = await new Response(stream).json();
-    } else {
-      throw new Error("Браузер не підтримує DecompressionStream('gzip')");
+      try {
+        const ds = new DecompressionStream("gzip");
+        const stream = new Blob([buf]).stream().pipeThrough(ds);
+        parsed = await new Response(stream).json();
+        decompressed = true;
+      } catch {
+        // Fallback на pure-JS fflate для старих iOS Safari / WebKit
+      }
+    }
+    if (!decompressed) {
+      const unzipped = gunzipSync(buf);
+      parsed = JSON.parse(new TextDecoder("utf-8").decode(unzipped));
     }
   } else {
-    parsed = JSON.parse(new TextDecoder().decode(buf));
+    parsed = JSON.parse(new TextDecoder("utf-8").decode(buf));
   }
   if (!Array.isArray(parsed) || parsed.length === 0) {
     throw new Error("Каталог карток порожній або пошкоджений");
@@ -1219,22 +1228,60 @@ export function getCurrentWindow() {
     },
     setAlwaysOnTop: async (_pinned?: boolean) => {},
     minimize: async () => {},
-    isMaximized: async () => Boolean(document.fullscreenElement),
+    isMaximized: async () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement || document.body.classList.contains("toolbar-is-hidden"));
+    },
     maximize: async () => {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen().catch(() => {});
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+      if (typeof el.requestFullscreen === "function") {
+        await Promise.resolve(el.requestFullscreen()).catch(() => {});
+      } else if (typeof el.webkitRequestFullscreen === "function") {
+        try {
+          await Promise.resolve(el.webkitRequestFullscreen());
+        } catch {}
+      } else {
+        // iPhone Safari не підтримує Fullscreen API для сторінки — акуратно ховаємо панель
+        document.getElementById("green-bar-toggle")?.click();
       }
     },
     unmaximize: async () => {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      if (doc.fullscreenElement && typeof doc.exitFullscreen === "function") {
+        await Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      } else if (doc.webkitFullscreenElement && typeof doc.webkitExitFullscreen === "function") {
+        try {
+          await Promise.resolve(doc.webkitExitFullscreen());
+        } catch {}
+      } else if (document.body.classList.contains("toolbar-is-hidden")) {
+        document.getElementById("green-bar-toggle")?.click();
       }
     },
     toggleMaximize: async () => {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+      if (doc.fullscreenElement && typeof doc.exitFullscreen === "function") {
+        await Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      } else if (doc.webkitFullscreenElement && typeof doc.webkitExitFullscreen === "function") {
+        try {
+          await Promise.resolve(doc.webkitExitFullscreen());
+        } catch {}
+      } else if (typeof el.requestFullscreen === "function") {
+        await Promise.resolve(el.requestFullscreen()).catch(() => {});
+      } else if (typeof el.webkitRequestFullscreen === "function") {
+        try {
+          await Promise.resolve(el.webkitRequestFullscreen());
+        } catch {}
       } else {
-        await document.documentElement.requestFullscreen().catch(() => {});
+        document.getElementById("green-bar-toggle")?.click();
       }
     },
     close: async () => {
