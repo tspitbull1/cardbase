@@ -148,10 +148,10 @@ def main() -> None:
         manifest = manifest.replace("</application>", components, 1)
         manifest_path.write_text(manifest, encoding="utf-8")
 
-    # Patch Tauri's generated app/build.gradle.kts: stable API 35 + WorkManager & Coroutines
+    # Patch Tauri's generated app/build.gradle.kts: compileSdk 36 (required by :tauri-android), stable targetSdk 35 + WorkManager & Coroutines
     gradle_path = TAURI_ANDROID_APP / "build.gradle.kts"
     gradle = gradle_path.read_text(encoding="utf-8")
-    gradle = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 35", gradle)
+    gradle = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 36", gradle)
     gradle = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 35", gradle)
     if "work-runtime-ktx" not in gradle:
         extra_deps = """
@@ -160,6 +160,38 @@ def main() -> None:
 """
         gradle = re.sub(r"(dependencies\s*\{)", r"\1" + extra_deps, gradle, count=1)
     gradle_path.write_text(gradle, encoding="utf-8")
+
+    # Add Google's Maven Central mirror ahead of mavenCentral() to prevent HTTP 429 rate-limits on CI
+    mirror_line = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }\n        '
+    root_android_dir = TAURI_ANDROID_APP.parent
+    for rel_gradle in ["build.gradle.kts", "buildSrc/build.gradle.kts"]:
+        gpath = root_android_dir / rel_gradle
+        if gpath.is_file():
+            gtext = gpath.read_text(encoding="utf-8")
+            if "maven-central.storage-download.googleapis.com" not in gtext:
+                gtext = gtext.replace("mavenCentral()", mirror_line + "mavenCentral()")
+                gpath.write_text(gtext, encoding="utf-8")
+
+    buildsrc_settings = root_android_dir / "buildSrc" / "settings.gradle.kts"
+    if buildsrc_settings.parent.is_dir() and not buildsrc_settings.exists():
+        buildsrc_settings.write_text(
+            """pluginManagement {
+    repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        google()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        google()
+        mavenCentral()
+    }
+}
+""",
+            encoding="utf-8",
+        )
 
     # Ensure ProGuard keeps widget, wallpaper, data & Tauri bridge classes
     pg_path = TAURI_ANDROID_APP / "proguard-rules.pro"
@@ -171,7 +203,7 @@ def main() -> None:
     if "com.guppylm.widget.**" not in existing_pg:
         pg_path.write_text(existing_pg + pg_extra, encoding="utf-8")
 
-    print("Injected Widget + FastSwitchService + Live Wallpaper into Tauri Android project (API 35).")
+    print("Injected Widget + FastSwitchService + Live Wallpaper into Tauri Android project (compileSdk 36 / targetSdk 35).")
 
 
 if __name__ == "__main__":
