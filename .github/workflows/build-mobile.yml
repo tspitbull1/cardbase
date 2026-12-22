@@ -342,23 +342,42 @@ jobs:
           echo "Tauri APK:  $TAURI_APK"
           ls -lh "$NATIVE_APK" "$TAURI_APK"
 
-          # Wait briefly for launcher stability, dismiss lockscreen and any ANR dialog
-          sleep 3
-          adb shell input keyevent 82
-          adb shell input keyevent 4
+          # Wait for launcher stability, dismiss lockscreen and any ANR/system dialog
+          sleep 8
           adb shell wm dismiss-keyguard || true
+          adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+          adb shell input keyevent 82
+          adb shell input keyevent 3
           sleep 2
+
+          dismiss_anr_and_focus() {
+            local component="$1"
+            local out_log="$2"
+            local focus
+            focus=$(adb shell dumpsys window | grep -i mCurrentFocus | tr -d '\r')
+            echo "Focus check: $focus" >> "$out_log"
+            if echo "$focus" | grep -qi "Application Not Responding"; then
+              echo "Detected ANR dialog — dismissing and refocusing $component" | tee -a "$out_log"
+              adb shell input keyevent 4 || true
+              adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+              sleep 1
+              adb shell am start -W -n "$component" >> "$out_log" 2>&1
+              sleep 4
+              adb shell dumpsys window | grep -i mCurrentFocus >> "$out_log" 2>&1
+            fi
+          }
 
           echo "=== TEST 1: Android Native APK ==="
           adb install -r "$NATIVE_APK" 2>&1 | tee emu-results/native_logcat.txt
           adb logcat -c
           adb shell am start -W -n com.guppylm.cardbase.nativeapp/.ui.MainActivity 2>&1 | tee -a emu-results/native_logcat.txt
-          sleep 12
-          # Verify app window is focused, retry start once if ANR dialog covered it
-          adb shell dumpsys window | grep -i mCurrentFocus >> emu-results/native_logcat.txt 2>&1
+          sleep 15
+          dismiss_anr_and_focus "com.guppylm.cardbase.nativeapp/.ui.MainActivity" "emu-results/native_logcat.txt"
           adb exec-out screencap -p > emu-results/native_app.png
           NATIVE_PID=$(adb shell pidof com.guppylm.cardbase.nativeapp | tr -d '\r')
           echo "NATIVE_PID=$NATIVE_PID" | tee -a emu-results/native_logcat.txt
+          echo "--- NATIVE MEMINFO ---" >> emu-results/native_logcat.txt
+          adb shell dumpsys meminfo com.guppylm.cardbase.nativeapp | head -n 35 >> emu-results/native_logcat.txt 2>&1
 
           # Test widget broadcasts (next card + timer cycle)
           adb shell am broadcast -a com.guppylm.cardbase.ACTION_NEXT_CARD -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 2>&1 | tee -a emu-results/native_logcat.txt
@@ -367,7 +386,7 @@ jobs:
           echo "--- NATIVE CRASH BUFFER ---" >> emu-results/native_logcat.txt
           adb logcat -d -b crash >> emu-results/native_logcat.txt 2>&1
           echo "--- NATIVE FILTERED LOGCAT ---" >> emu-results/native_logcat.txt
-          adb logcat -d | grep -iE "guppylm|AndroidRuntime|FATAL|Exception|WidgetFastSwitch|OkHttp|CardRepo" | tail -n 150 >> emu-results/native_logcat.txt 2>&1
+          adb logcat -d | grep -iE "guppylm|AndroidRuntime|FATAL|Exception|OutOfMemoryError|WidgetFastSwitch|OkHttp|CardRepo" | tail -n 150 >> emu-results/native_logcat.txt 2>&1
 
           if [ -z "$NATIVE_PID" ]; then
             echo "::error::Native app process is not running!"
@@ -383,15 +402,21 @@ jobs:
           adb install -r "$TAURI_APK" 2>&1 | tee emu-results/tauri_logcat.txt
           adb logcat -c
           adb shell am start -W -n com.guppylm.widget/.MainActivity 2>&1 | tee -a emu-results/tauri_logcat.txt
-          sleep 18
-          adb shell dumpsys window | grep -i mCurrentFocus >> emu-results/tauri_logcat.txt 2>&1
+          sleep 20
+          dismiss_anr_and_focus "com.guppylm.widget/.MainActivity" "emu-results/tauri_logcat.txt"
           adb exec-out screencap -p > emu-results/tauri_app.png
           TAURI_PID=$(adb shell pidof com.guppylm.widget | tr -d '\r')
           echo "TAURI_PID=$TAURI_PID" | tee -a emu-results/tauri_logcat.txt
+          echo "--- TAURI MEMINFO ---" >> emu-results/tauri_logcat.txt
+          adb shell dumpsys meminfo com.guppylm.widget | head -n 35 >> emu-results/tauri_logcat.txt 2>&1
+
+          # Test Tauri injected widget broadcast (next card)
+          adb shell am broadcast -a com.guppylm.widget.ACTION_NEXT_CARD -n com.guppylm.widget/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 2>&1 | tee -a emu-results/tauri_logcat.txt
+          sleep 3
           echo "--- TAURI CRASH BUFFER ---" >> emu-results/tauri_logcat.txt
           adb logcat -d -b crash >> emu-results/tauri_logcat.txt 2>&1
           echo "--- TAURI FILTERED LOGCAT ---" >> emu-results/tauri_logcat.txt
-          adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
+          adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|OutOfMemoryError|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
 
           if [ -z "$TAURI_PID" ]; then
             echo "::error::Tauri app process is not running!"
