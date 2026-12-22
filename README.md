@@ -50,9 +50,10 @@
 | :--- | :--- | :--- | :--- |
 | **⚡ Варіант B — Native Kotlin** | Android 8+ (`API 26–35`) | Ультралегкий APK (**2.09 MiB**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`, окремий портретний макет), швидке перемикання `1 / 2 / 5 / 10 с`, живі шпалери (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
 | **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ (`aarch64` + `armv7`) | Повний 3D PixiJS (**25.43 MiB**, `83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + вбудований каталог `cards_web.json.gz` + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
-| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (**0.43 MiB**, `Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
+| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (**0.43 MiB**, `Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa)<br>[📖 Покрокова інструкція iPhone](docs/IPHONE_INSTALL_GUIDE.md) • [🌐 Веб-гайд](https://tspitbull1.github.io/cardbase/iphone-install.html) |
 
-📘 **Встановлення, підпис і шпалери:** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)  
+🍎 **Покрокова інструкція встановлення на iPhone (Safari PWA / Sideloadly / SideStore):** [docs/IPHONE_INSTALL_GUIDE.md](docs/IPHONE_INSTALL_GUIDE.md) • [https://tspitbull1.github.io/cardbase/iphone-install.html](https://tspitbull1.github.io/cardbase/iphone-install.html)  
+📘 **Встановлення, підпис і шпалери (Android + iOS):** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)  
 🏪 **Безпека, сертифікати, `.aab` та чекліст подачі в Google Play і App Store:** [docs/STORE_SUBMISSION.md](docs/STORE_SUBMISSION.md)
 
 ---

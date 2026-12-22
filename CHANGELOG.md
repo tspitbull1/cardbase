@@ -35,6 +35,8 @@
   - Створено `CODE_SIGNING_POLICY.md` (відповідно до вимог безкоштовної програми **SignPath Foundation**) та додано посилання `Code signing policy` у `README.md` й вікно завантажень `index.html`.
   - Додано криптографічні **GitHub SLSA Build Provenance Attestations** (`actions/attest-build-provenance@v2`) і файли **`SHA256SUMS-*.txt`** для всіх десктопних і мобільних інсталяторів (`.exe`, `.msi`, `.AppImage`, `.deb`, `.rpm`, `.apk`, `.aab`, `.ipa`), а також готову авто-інтеграцію підпису Windows через **SignPath Foundation** та **Certum/PFX**.
   - Створено покроковий довідник безкоштовної сертифікації та подачі на перевірку SmartScreen/F-Droid: `docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md`.
+- **Покрокова інструкція встановлення на iPhone (`public/iphone-install.html`, `docs/IPHONE_INSTALL_GUIDE.md`):**
+  - Створено мобільну сторінку з покроковою інструкцією для iPhone / iPad (Safari PWA за 10 с, Sideloadly `.ipa` з поясненням куди покласти файл і які 2 перемикачі увімкнути на iPhone, SideStore без ПК, віджети та автозміна шпалер) і прикріплено її прямо біля завантаження на iPhone у веб-інтерфейсі (разом із вбудованою шпаргалкою) та в `README.md`.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
 
 ---
