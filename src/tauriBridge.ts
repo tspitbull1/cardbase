@@ -207,12 +207,35 @@ function saveFavoritesSet(favs: Set<string>) {
   localStorage.setItem("guppy_web_favorites", JSON.stringify(Array.from(favs)));
 }
 
+const TCGDEX_DIRECT_SETS: Record<string, [string, string]> = {
+  me2pt5: ["me", "me02.5"],
+  me3: ["me", "me03"],
+  me4: ["me", "me04"],
+  me5: ["me", "me05"],
+  me6: ["me", "me06"],
+  me55: ["me", "30th"],
+};
+
+// Сети, для яких скани відсутні на обох CDN (pokemontcg.io і tcgdex.net) — показуємо сорочку без 404
+const NO_SCAN_SETS = new Set<string>(["me55c", "mcd14", "mcd15", "mcd17", "mcd18"]);
+
 function resolveCardImageUrl(cardId: string): string {
   const idx = cardId.lastIndexOf("-");
   if (idx > 0 && idx < cardId.length - 1) {
-    const setCode = cardId.slice(0, idx);
-    const cardNum = cardId.slice(idx + 1);
-    return `https://images.pokemontcg.io/${setCode}/${cardNum}_hires.png`;
+    const rawSet = cardId.slice(0, idx).trim();
+    const lowSet = rawSet.toLowerCase();
+    const cardNum = cardId.slice(idx + 1).split("/")[0].trim();
+    if (!rawSet || !cardNum) return "./icon-512.png";
+
+    if (NO_SCAN_SETS.has(lowSet)) {
+      return new URL("card_back.webp", document.baseURI).href;
+    }
+    const direct = TCGDEX_DIRECT_SETS[lowSet];
+    if (direct) {
+      const padded = /^\d{1,2}$/.test(cardNum) ? cardNum.padStart(3, "0") : cardNum;
+      return `https://assets.tcgdex.net/en/${direct[0]}/${direct[1]}/${padded}/high.webp`;
+    }
+    return `https://images.pokemontcg.io/${rawSet}/${cardNum}_hires.png`;
   }
   return "./icon-512.png";
 }
