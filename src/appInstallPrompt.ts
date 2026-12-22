@@ -486,6 +486,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
     closeBtn.addEventListener("click", () => {
       markBannerDismissed();
       bannerEl.classList.add("hidden");
+      window.dispatchEvent(new Event("guppy-banner-layout"));
     });
     actionsWrap.appendChild(closeBtn);
 
@@ -513,6 +514,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
   window.addEventListener("appinstalled", () => {
     deferredPwaPrompt = null;
     bannerEl.classList.add("hidden");
+    window.dispatchEvent(new Event("guppy-banner-layout"));
   });
 
   renderBanner();
@@ -520,6 +522,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
     window.setTimeout(() => {
       if (!isStandalonePwa() && !isBannerDismissed()) {
         bannerEl.classList.remove("hidden");
+        window.dispatchEvent(new Event("guppy-banner-layout"));
       }
     }, 1200);
   }
