@@ -2,10 +2,12 @@ package com.guppylm.cardbase.nativeapp
 
 import com.guppylm.cardbase.nativeapp.data.CardRepository
 import com.guppylm.cardbase.nativeapp.data.FilterConfig
+import com.guppylm.cardbase.nativeapp.data.GuppyConstants
 import com.guppylm.cardbase.nativeapp.data.TcgdexUrlResolver
 import com.guppylm.cardbase.nativeapp.data.WidgetLayoutCalculator
 import com.guppylm.cardbase.nativeapp.data.WidgetSizeTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,10 +33,40 @@ class CardLogicTest {
     @Test
     fun testResponsiveWidgetSizeTiers() {
         assertEquals(WidgetSizeTier.COMPACT_1X1, WidgetLayoutCalculator.resolveTier(70, 70))
-        assertEquals(WidgetSizeTier.COMPACT_1X1, WidgetLayoutCalculator.resolveTier(100, 140))
-        assertEquals(WidgetSizeTier.MEDIUM_CARD, WidgetLayoutCalculator.resolveTier(150, 180))
-        assertEquals(WidgetSizeTier.EXPANDED_FULL, WidgetLayoutCalculator.resolveTier(250, 140))
-        assertEquals(WidgetSizeTier.EXPANDED_FULL, WidgetLayoutCalculator.resolveTier(180, 320))
+        assertEquals(WidgetSizeTier.COMPACT_1X1, WidgetLayoutCalculator.resolveTier(110, 140))
+        assertEquals(WidgetSizeTier.MEDIUM_CARD, WidgetLayoutCalculator.resolveTier(160, 180))
+        assertEquals(WidgetSizeTier.EXPANDED_PORTRAIT, WidgetLayoutCalculator.resolveTier(320, 560))
+        assertEquals(WidgetSizeTier.EXPANDED_PORTRAIT, WidgetLayoutCalculator.resolveTier(180, 320))
+        assertEquals(WidgetSizeTier.EXPANDED_LANDSCAPE, WidgetLayoutCalculator.resolveTier(320, 160))
+        assertEquals(WidgetSizeTier.EXPANDED_LANDSCAPE, WidgetLayoutCalculator.resolveTier(280, 200))
+    }
+
+    @Test
+    fun testFastIntervalHelpers() {
+        assertEquals(1, GuppyConstants.nextQuickInterval(0))
+        assertEquals(2, GuppyConstants.nextQuickInterval(1))
+        assertEquals(5, GuppyConstants.nextQuickInterval(2))
+        assertEquals(10, GuppyConstants.nextQuickInterval(5))
+        assertEquals(900, GuppyConstants.nextQuickInterval(10))
+        assertEquals(0, GuppyConstants.nextQuickInterval(900))
+        assertEquals(1, GuppyConstants.nextQuickInterval(30))
+
+        assertEquals("⏱️", GuppyConstants.formatIntervalShort(0))
+        assertEquals("⏱️5с", GuppyConstants.formatIntervalShort(5))
+        assertEquals("⏱️15хв", GuppyConstants.formatIntervalShort(900))
+        assertEquals("⏱️1г", GuppyConstants.formatIntervalShort(3600))
+    }
+
+    @Test
+    fun testElementFilterMatchesDatabaseNames() {
+        val values = GuppyConstants.ELEMENTS.map { it.second }
+        assertTrue(values.contains("Електрика"))
+        assertTrue(values.contains("Психіка"))
+        assertTrue(values.contains("Бій"))
+        assertTrue(values.contains("Фея"))
+        assertFalse(values.contains("Блискавка"))
+        assertFalse(values.contains("Психо"))
+        assertFalse(values.contains("Боротьба"))
     }
 
     @Test

@@ -2,16 +2,20 @@ import { defineConfig } from "vite";
 import fs from "node:fs";
 import path from "node:path";
 
-const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
+const tauriPlatform = String(process.env.TAURI_ENV_PLATFORM || "").toLowerCase();
+const isDesktopTauri =
+  Boolean(tauriPlatform) && tauriPlatform !== "android" && tauriPlatform !== "ios";
 
 export default defineConfig({
   base: "./",
   clearScreen: false,
   plugins: [
     {
-      name: "exclude-web-catalog-for-tauri",
+      name: "exclude-web-catalog-for-desktop-tauri",
       closeBundle() {
-        if (!isTauriBuild) return;
+        // Keep cards_web.json.gz bundled on Web/PWA and Tauri Mobile (no bundled SQLite there).
+        // Strip it only on desktop Tauri builds where SQLite is already bundled locally.
+        if (!isDesktopTauri) return;
         for (const name of ["cards_web.json.gz", "cards_web.json", "sw.js", "manifest.json"]) {
           const target = path.resolve("dist", name);
           if (fs.existsSync(target)) fs.unlinkSync(target);

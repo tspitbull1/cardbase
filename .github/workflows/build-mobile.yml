@@ -102,10 +102,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Rust stable + Android target
+      - name: Install Rust stable + Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -113,9 +113,9 @@ jobs:
           workspaces: './src-tauri -> target'
           key: tauri-android
 
-      - name: Configure Android SDK & NDK
+      - name: Configure Android SDK & stable NDK (27/28)
         run: |
-          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/27.* "$ANDROID_HOME"/ndk/28.* 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -z "$NDK_DIR" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
             NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
@@ -132,9 +132,9 @@ jobs:
           npx tauri android init --ci
           python3 mobile/tauri-android-extras/inject_widget_and_wallpaper.py
 
-      - name: Build Tauri Android APK (arm64)
+      - name: Build Tauri Android APK (aarch64 + armv7)
         run: |
-          npx tauri android build --apk --target aarch64
+          npx tauri android build --apk --target aarch64 --target armv7
 
       - name: Sign Tauri Android APK
         env:
@@ -148,7 +148,7 @@ jobs:
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           ALIGNED="${RUNNER_TEMP}/tauri-aligned.apk"
           SIGNED="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk"
-          "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
+          "$BUILD_TOOLS/zipalign" -P 16 -f -p 4 "$RAW_APK" "$ALIGNED" || "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
 
           KS_PATH="${RUNNER_TEMP}/guppy-tauri.jks"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
@@ -238,3 +238,176 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload v0.1.0 "${RUNNER_TEMP}/GuppyCard-iOS-v0.1.0-unsigned.ipa" --clobber
+
+  android-emulator-test:
+    name: Emulator QA — Android 14 (API 34 KVM) Native + Tauri
+    needs: [android-native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Rust stable + x86_64-linux-android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: tauri-android-x86_64
+
+      - name: Download Native Android APK artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: GuppyCard-Native-Android-APK
+          path: ${{ runner.temp }}/native-apk
+
+      - name: Configure Android SDK & stable NDK (27/28)
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/27.* "$ANDROID_HOME"/ndk/28.* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Initialize Tauri Android & inject Widget + Live Wallpaper
+        run: |
+          npx tauri android init --ci
+          python3 mobile/tauri-android-extras/inject_widget_and_wallpaper.py
+
+      - name: Build Tauri Android APK (x86_64 for emulator)
+        run: |
+          npx tauri android build --apk --target x86_64
+
+      - name: Sign Tauri x86_64 APK with temporary CI keystore
+        run: |
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found Tauri x86_64 APK: $RAW_APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          ALIGNED="${RUNNER_TEMP}/tauri-x86_64-aligned.apk"
+          SIGNED="${RUNNER_TEMP}/tauri-x86_64.apk"
+          "$BUILD_TOOLS/zipalign" -P 16 -f -p 4 "$RAW_APK" "$ALIGNED" || "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
+          KS_PATH="${RUNNER_TEMP}/guppy-emu-test.jks"
+          keytool -genkeypair -v -keystore "$KS_PATH" -storetype PKCS12 \
+            -alias guppy-emu -keyalg RSA -keysize 2048 -validity 365 \
+            -storepass guppy-emu-pass -keypass guppy-emu-pass \
+            -dname "CN=GuppyCard EMU, OU=QA, O=tspitbull1, C=UA"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS_PATH" \
+            --ks-pass "pass:guppy-emu-pass" \
+            --ks-key-alias "guppy-emu" \
+            --key-pass "pass:guppy-emu-pass" \
+            --out "$SIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" verify "$SIGNED"
+          ls -lh "$SIGNED"
+
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
+      - name: Boot Android 14 (API 34) emulator and test both APKs
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set +e
+            mkdir -p emu-results
+            FAIL=0
+
+            NATIVE_APK=$(find "${RUNNER_TEMP}/native-apk" -name "*.apk" | head -n 1)
+            TAURI_APK="${RUNNER_TEMP}/tauri-x86_64.apk"
+            echo "Native APK: $NATIVE_APK"
+            echo "Tauri APK:  $TAURI_APK"
+
+            # Unlock screen and dismiss lockscreen if present
+            adb shell input keyevent 82
+            sleep 2
+
+            echo "=== TEST 1: Android Native APK ==="
+            adb install -r "$NATIVE_APK" | tee emu-results/native_logcat.txt
+            adb logcat -c
+            adb shell am start -W -n com.guppylm.cardbase.nativeapp/.ui.MainActivity >> emu-results/native_logcat.txt 2>&1
+            sleep 12
+            adb exec-out screencap -p > emu-results/native_app.png
+            NATIVE_PID=$(adb shell pidof com.guppylm.cardbase.nativeapp | tr -d '\r')
+            echo "NATIVE_PID=$NATIVE_PID" | tee -a emu-results/native_logcat.txt
+
+            # Exercise widget broadcasts (next card + timer cycle)
+            adb shell am broadcast -a com.guppylm.cardbase.ACTION_NEXT_CARD -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 >> emu-results/native_logcat.txt 2>&1
+            adb shell am broadcast -a com.guppylm.cardbase.ACTION_CYCLE_TIMER -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 >> emu-results/native_logcat.txt 2>&1
+            sleep 3
+            echo "--- NATIVE CRASH BUFFER ---" >> emu-results/native_logcat.txt
+            adb logcat -d -b crash >> emu-results/native_logcat.txt 2>&1
+            echo "--- NATIVE FILTERED LOGCAT ---" >> emu-results/native_logcat.txt
+            adb logcat -d | grep -iE "guppylm|AndroidRuntime|FATAL|Exception|WidgetFastSwitch|OkHttp|CardRepo" | tail -n 150 >> emu-results/native_logcat.txt 2>&1
+
+            if [ -z "$NATIVE_PID" ]; then
+              echo "::error::Native app process is not running!"
+              FAIL=1
+            fi
+            if adb logcat -d -b crash | grep -q "com.guppylm.cardbase.nativeapp"; then
+              echo "::error::Native app crashed!"
+              FAIL=1
+            fi
+
+            echo "=== TEST 2: Android Tauri x86_64 APK ==="
+            adb shell am force-stop com.guppylm.cardbase.nativeapp
+            adb install -r "$TAURI_APK" | tee emu-results/tauri_logcat.txt
+            adb logcat -c
+            adb shell am start -W -n com.guppylm.widget/.MainActivity >> emu-results/tauri_logcat.txt 2>&1
+            sleep 18
+            adb exec-out screencap -p > emu-results/tauri_app.png
+            TAURI_PID=$(adb shell pidof com.guppylm.widget | tr -d '\r')
+            echo "TAURI_PID=$TAURI_PID" | tee -a emu-results/tauri_logcat.txt
+            echo "--- TAURI CRASH BUFFER ---" >> emu-results/tauri_logcat.txt
+            adb logcat -d -b crash >> emu-results/tauri_logcat.txt 2>&1
+            echo "--- TAURI FILTERED LOGCAT ---" >> emu-results/tauri_logcat.txt
+            adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
+
+            if [ -z "$TAURI_PID" ]; then
+              echo "::error::Tauri app process is not running!"
+              FAIL=1
+            fi
+            if adb logcat -d -b crash | grep -q "com.guppylm.widget"; then
+              echo "::error::Tauri app crashed!"
+              FAIL=1
+            fi
+
+            ls -lh emu-results/
+            exit $FAIL
+
+      - name: Upload emulator QA screenshots and logcats
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Emulator-QA-Screenshots-And-Logs
+          path: emu-results/
+

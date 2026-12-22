@@ -1,13 +1,17 @@
 package com.guppylm.cardbase.nativeapp.ui
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -21,11 +25,14 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.guppylm.cardbase.nativeapp.R
 import com.guppylm.cardbase.nativeapp.data.CardRecord
 import com.guppylm.cardbase.nativeapp.data.CardRepository
 import com.guppylm.cardbase.nativeapp.data.DataMode
 import com.guppylm.cardbase.nativeapp.data.FilterConfig
+import com.guppylm.cardbase.nativeapp.data.GuppyConstants
 import com.guppylm.cardbase.nativeapp.data.ImageCacheManager
 import com.guppylm.cardbase.nativeapp.wallpaper.GuppyLiveWallpaperService
 import com.guppylm.cardbase.nativeapp.widget.GuppyCardWidgetProvider
@@ -40,10 +47,20 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val autoHandler = Handler(Looper.getMainLooper())
     private lateinit var repo: CardRepository
     private lateinit var imageCache: ImageCacheManager
 
     private var currentCard: CardRecord? = null
+    private var inAppAutoSec = 0
+    private val inAppCycle = listOf(0, 1, 2, 5, 10)
+    private val autoRunnable = object : Runnable {
+        override fun run() {
+            if (inAppAutoSec <= 0) return
+            loadCard(specificId = null)
+            autoHandler.postDelayed(this, inAppAutoSec * 1000L)
+        }
+    }
 
     private lateinit var tvDbStatus: TextView
     private lateinit var progressDb: ProgressBar
@@ -52,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCardMeta: TextView
     private lateinit var tvCardBody: TextView
     private lateinit var btnFav: Button
+    private lateinit var btnAuto: Button
     private lateinit var spElement: Spinner
     private lateinit var spType: Spinner
     private lateinit var spInterval: Spinner
@@ -60,36 +78,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbOverlay: CheckBox
     private lateinit var cbSyncWallpaper: CheckBox
 
-    private val elements = listOf(
-        "Всі стихії" to "",
-        "🔥 Вогонь" to "Вогонь",
-        "💧 Вода" to "Вода",
-        "🌿 Трава" to "Трава",
-        "⚡ Блискавка" to "Блискавка",
-        "🔮 Психо" to "Психо",
-        "🥊 Боротьба" to "Боротьба",
-        "🌑 Темрява" to "Темрява",
-        "⚙️ Метал" to "Метал",
-        "🐉 Дракон" to "Дракон",
-        "⭐ Безбарвний" to "Безбарвний"
-    )
-
-    private val supertypes = listOf(
-        "Усі типи карток" to "",
-        "Покемон" to "Покемон",
-        "Тренер" to "Тренер",
-        "Енергія" to "Енергія"
-    )
-
-    private val intervals = listOf(
-        "При розблокуванні екрана" to 0,
-        "Шпалери: 10 сек (віджет: 15 хв)" to 10,
-        "Шпалери: 30 сек (віджет: 15 хв)" to 30,
-        "Шпалери: 1 хв (віджет: 15 хв)" to 60,
-        "Шпалери: 5 хв (віджет: 15 хв)" to 300,
-        "Кожні 15 хв (шпалери + віджет)" to 900,
-        "Кожну годину (шпалери + віджет)" to 3600
-    )
+    private val elements get() = GuppyConstants.ELEMENTS
+    private val supertypes get() = GuppyConstants.SUPERTYPES
+    private val intervals get() = GuppyConstants.INTERVALS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,7 +94,21 @@ class MainActivity : AppCompatActivity() {
         loadCard(specificId = startCardId)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (inAppAutoSec > 0) {
+            autoHandler.removeCallbacks(autoRunnable)
+            autoHandler.postDelayed(autoRunnable, inAppAutoSec * 1000L)
+        }
+    }
+
+    override fun onPause() {
+        autoHandler.removeCallbacks(autoRunnable)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        autoHandler.removeCallbacks(autoRunnable)
         uiScope.cancel()
         super.onDestroy()
     }
@@ -189,21 +194,37 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         val btnNext = Button(this).apply {
-            text = "🎲 Наступна картка"
+            text = "🎲 Далі"
             setOnClickListener { loadCard(specificId = null) }
         }
+        btnAuto = Button(this).apply {
+            text = "⏱️ Авто"
+            setOnClickListener {
+                val nextIdx = (inAppCycle.indexOf(inAppAutoSec) + 1) % inAppCycle.size
+                inAppAutoSec = inAppCycle[nextIdx]
+                autoHandler.removeCallbacks(autoRunnable)
+                if (inAppAutoSec <= 0) {
+                    text = "⏱️ Авто"
+                    Toast.makeText(this@MainActivity, "Автоперемикання вимкнено", Toast.LENGTH_SHORT).show()
+                } else {
+                    text = "⏱️ ${inAppAutoSec}с"
+                    autoHandler.postDelayed(autoRunnable, inAppAutoSec * 1000L)
+                }
+            }
+        }
         btnFav = Button(this).apply {
-            text = "☆ В обране"
+            text = "☆ Обране"
             setOnClickListener {
                 currentCard?.let { card ->
                     val isFav = repo.prefs.toggleFavorite(card.id)
                     currentCard = card.copy(isFavorite = isFav)
-                    text = if (isFav) "★ В обраному" else "☆ В обране"
-                    GuppyCardWidgetProvider.refreshAllWidgets(this@MainActivity)
+                    text = if (isFav) "★ В обраному" else "☆ Обране"
+                    GuppyCardWidgetProvider.refreshAllWidgets(this@MainActivity, advanceToNext = false)
                 }
             }
         }
         previewActions.addView(btnNext)
+        previewActions.addView(btnAuto)
         previewActions.addView(btnFav)
         previewBox.addView(previewActions)
         root.addView(previewBox)
@@ -263,7 +284,8 @@ class MainActivity : AppCompatActivity() {
         filterBox.addView(label("Затримка автоперемикання:"))
         spInterval = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.first })
-            setSelection(intervals.indexOfFirst { it.second == filter.switchIntervalSec }.coerceAtLeast(5))
+            val idx = intervals.indexOfFirst { it.second == filter.switchIntervalSec }
+            setSelection(if (idx >= 0) idx else 8)
         }
         filterBox.addView(spInterval)
 
@@ -367,6 +389,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveFilterAndApply() {
         val cfg = readUiFilter()
+        if (cfg.switchIntervalSec in 1..899 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
         repo.prefs.saveFilter(cfg, null)
         WidgetRotationWorker.schedule(this, cfg.switchIntervalSec)
         GuppyCardWidgetProvider.refreshAllWidgets(this)

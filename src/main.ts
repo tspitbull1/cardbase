@@ -9,7 +9,11 @@ interface SearchItem {
 }
 
 async function initGuppyViewer() {
-  document.body.classList.toggle("tauri-app", isTauriEnv);
+  const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isDesktopTauri = isTauriEnv && !isMobileDevice;
+  const isMobileTauri = isTauriEnv && isMobileDevice;
+  document.body.classList.toggle("tauri-app", isDesktopTauri);
+  document.body.classList.toggle("mobile-tauri", isMobileTauri);
   if (!isTauriEnv && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
@@ -18,27 +22,29 @@ async function initGuppyViewer() {
   const appWindow = getCurrentWindow();
 
   // Ресайз вікна
-  document.querySelectorAll(".resize-handle").forEach((handle) => {
-    handle.addEventListener("mousedown", async (e) => {
-      const mouseEvent = e as MouseEvent;
-      if (mouseEvent.buttons === 1) {
-        const direction = handle.getAttribute("data-direction");
-        if (direction) {
-          e.preventDefault();
-          e.stopPropagation();
-          await (appWindow as any).startResizeDragging(direction);
+  if (isDesktopTauri) {
+    document.querySelectorAll(".resize-handle").forEach((handle) => {
+      handle.addEventListener("mousedown", async (e) => {
+        const mouseEvent = e as MouseEvent;
+        if (mouseEvent.buttons === 1) {
+          const direction = handle.getAttribute("data-direction");
+          if (direction) {
+            e.preventDefault();
+            e.stopPropagation();
+            await (appWindow as any).startResizeDragging(direction);
+          }
         }
+      });
+    });
+
+    // Переміщення вікна
+    document.getElementById("window-drag-region")?.addEventListener("mousedown", async (e) => {
+      if ((e as MouseEvent).buttons === 1) {
+        e.preventDefault();
+        await appWindow.startDragging();
       }
     });
-  });
-
-  // Переміщення вікна
-  document.getElementById("window-drag-region")?.addEventListener("mousedown", async (e) => {
-    if ((e as MouseEvent).buttons === 1) {
-      e.preventDefault();
-      await appWindow.startDragging();
-    }
-  });
+  }
 
   document.getElementById("btn-minimize")?.addEventListener("click", () => appWindow.minimize());
   document.getElementById("btn-maximize")?.addEventListener("click", async () => {
@@ -58,6 +64,7 @@ async function initGuppyViewer() {
 
   // Керування кнопкою-колодкою "Поверх усіх вікон" (Always-on-Top)
   const initAlwaysOnTopPin = async () => {
+    if (!isDesktopTauri) return;
     const pinBtn = document.getElementById("pin-always-on-top");
     if (!pinBtn) return;
     const lockOpenIcon = pinBtn.querySelector(".lock-open") as HTMLElement | null;
@@ -98,13 +105,28 @@ async function initGuppyViewer() {
 
   // PixiJS
   const app = new Application();
-  await app.init({
-    resizeTo: window,
-    backgroundAlpha: 0,
-    antialias: true,
-    resolution: Math.max(window.devicePixelRatio || 1, 2),
-    autoDensity: true,
-  });
+  const preferredResolution = isMobileDevice
+    ? Math.min(window.devicePixelRatio || 1, 2)
+    : Math.max(window.devicePixelRatio || 1, 2);
+  try {
+    await app.init({
+      resizeTo: window,
+      backgroundAlpha: 0,
+      antialias: !isMobileDevice,
+      resolution: preferredResolution,
+      autoDensity: true,
+    });
+  } catch (pixiErr) {
+    console.warn("PixiJS primary init failed, retrying safe WebGL mode:", pixiErr);
+    await app.init({
+      resizeTo: window,
+      backgroundAlpha: 0,
+      antialias: false,
+      preference: "webgl",
+      resolution: 1,
+      autoDensity: true,
+    });
+  }
   container.appendChild(app.canvas);
 
   const CARD_W = 330;
@@ -2187,7 +2209,7 @@ async function initGuppyViewer() {
 
     (window as any).currentCardZoom = targetScale;
 
-    if (isTauriEnv) {
+    if (isDesktopTauri) {
       try {
         const cardDisplayW = Math.round(330 * targetScale);
         const cardDisplayH = Math.round(460 * targetScale);
@@ -2210,12 +2232,26 @@ async function initGuppyViewer() {
       const def = await invoke<any>("get_card_by_id", { cardId: "bw10-29" });
       await renderWithFav(def);
     }
-  } catch {
-    await loadRandom();
+  } catch (err) {
+    console.warn("Initial card load failed, trying random:", err);
+    try {
+      await loadRandom();
+    } catch (err2) {
+      const titleEl = document.getElementById("trans-title");
+      const bodyEl = document.getElementById("trans-body");
+      if (titleEl) titleEl.textContent = "Помилка завантаження каталогу";
+      if (bodyEl) bodyEl.textContent = String(err2 || err || "Невідома помилка");
+    }
   }
 }
 
-initGuppyViewer();
+initGuppyViewer().catch((err) => {
+  console.error("GuppyViewer fatal startup error:", err);
+  const titleEl = document.getElementById("trans-title");
+  const bodyEl = document.getElementById("trans-body");
+  if (titleEl) titleEl.textContent = "Помилка запуску інтерфейсу";
+  if (bodyEl) bodyEl.textContent = String(err);
+});
 
 // === ПЕРЕМИКАННЯ ВИДИМОСТІ ТУЛБАРА ПО ПОКЕБОЛУ ===
 (() => {

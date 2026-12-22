@@ -19,14 +19,15 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#B30F172A"
+        android:background="#B80B1120"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
-        android:paddingHorizontal="4dp"
-        android:paddingVertical="2dp"
+        android:paddingHorizontal="3dp"
+        android:paddingVertical="1dp"
         android:text="GuppyCard"
         android:textColor="#F8FAFC"
-        android:textSize="9sp"
-        android:textStyle="bold" />
+        android:textSize="8.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>
