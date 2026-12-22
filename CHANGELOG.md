@@ -28,6 +28,9 @@
   - Додано pure-JS fallback `fflate` (`gunzipSync`) у `src/tauriBridge.ts` для розпакування `cards_web.json.gz` на будь-яких версіях iOS Safari / WebView без `DecompressionStream`.
   - Виправлено краш `requestFullscreen()` на iPhone Safari (додано перевірку `webkitRequestFullscreen` + коректний fallback перемикання панелі).
   - Додано `viewport-fit=cover`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style="black-translucent"`, відступи `env(safe-area-inset-top/bottom)` під Dynamic Island / Notch / Home Indicator, `-webkit-backdrop-filter`, захист від автозуму Safari на полях вводу (`font-size: 16px` на iOS), детекцію iPadOS 13+ і перерахунок позиції при `orientationchange` та анімації адресної панелі Safari.
+- **Усунено накладання тексту на картку на всіх платформах (`src/main.ts`, `widget_medium.xml`, `GuppyCardWidgets.swift`):**
+  - У веб/Tauri плашка перекладу тепер **завжди** починається строго під нижнім краєм картки (`cardBottomY + 8px`) у всіх режимах (`📜 Текст`, `🔒 Текст`, при масштабуванні `25%–200%` і з нижнім банером), а `resetToCenter()` автоматично підбирає масштаб картки під доступну висоту без жодного перекриття.
+  - В Android (`widget_medium.xml` для Native і Tauri) та iOS (`GuppyCardWidgets.swift` `.systemSmall`) замінено `FrameLayout`/`ZStack`-накладання підпису на вертикальні `LinearLayout`/`VStack`, тож підпис і кнопки завжди під карткою й не закривають арт.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
 
 ---

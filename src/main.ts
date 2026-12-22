@@ -175,6 +175,12 @@ async function initGuppyViewer() {
   let manualOverlayH: number | null = Number(localStorage.getItem("guppy_overlay_h") || 0) || null;
   let manualOverlayW: number | null = Number(localStorage.getItem("guppy_overlay_w") || 0) || null;
 
+  const getInstallBannerClearance = (): number => {
+    const bannerEl = document.getElementById("os-install-banner");
+    const bannerVisible = Boolean(bannerEl && !bannerEl.classList.contains("hidden"));
+    return bannerVisible ? Math.ceil(bannerEl!.getBoundingClientRect().height) + 18 : 12;
+  };
+
   const alignTranslationUnderCard = () => {
     const tBody = document.getElementById("trans-body");
     const panel = (tBody?.parentElement || document.getElementById("card-translation-overlay") || document.getElementById("info-panel")) as HTMLElement | null;
@@ -189,21 +195,12 @@ async function initGuppyViewer() {
     const autoWidth = Math.round(baseWidth * (1 + (zScale - 1) * 0.75));
     const scaledWidth = Math.min(viewportW - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
 
-    const bannerEl = document.getElementById("os-install-banner");
-    const bannerVisible = Boolean(bannerEl && !bannerEl.classList.contains("hidden"));
-    const bannerClearance = bannerVisible ? Math.ceil(bannerEl!.getBoundingClientRect().height) + 18 : 12;
-
+    const bannerClearance = getInstallBannerClearance();
     const isExpandedWeb = !isDesktopTauri && panel.classList.contains("is-expanded-locked");
-    const maxTop = Math.max(84, viewportH - bannerClearance - 135);
-    let finalTop = Math.min(maxTop, Math.round(cardBottomY + 8));
 
-    if (isExpandedWeb) {
-      // У режимі 🔒 Текст у веб/мобільному браузері даємо більше висоти для читання, не виходячи за межі екрана
-      const expandedTop = Math.max(78, Math.round(viewportH * 0.36));
-      finalTop = Math.min(finalTop, expandedTop);
-    }
-
-    const availBelow = Math.max(120, viewportH - finalTop - bannerClearance);
+    // ЗАВЖДИ розміщуємо текст строго під нижнім краєм картки (+8px) — ніколи не накладаємося на картку
+    const finalTop = Math.round(cardBottomY + 8);
+    const availBelow = Math.max(88, viewportH - finalTop - bannerClearance);
     const targetMaxH = manualOverlayH && !isExpandedWeb ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
 
     panel.style.position = "fixed";
@@ -224,15 +221,14 @@ async function initGuppyViewer() {
     panel.style.zIndex = "50";
   };
 
-  window.visualViewport?.addEventListener("resize", () => alignTranslationUnderCard());
+  window.visualViewport?.addEventListener("resize", () => (window as any).resetToCenter?.());
   window.visualViewport?.addEventListener("scroll", () => alignTranslationUnderCard());
   window.addEventListener("orientationchange", () => {
     window.setTimeout(() => {
       (window as any).resetToCenter?.();
-      alignTranslationUnderCard();
     }, 180);
   });
-  window.addEventListener("guppy-banner-layout", () => alignTranslationUnderCard());
+  window.addEventListener("guppy-banner-layout", () => (window as any).resetToCenter?.());
 
   // Ініціалізація ручок ручного розтягування нижньої плашки
   const initOverlayResizers = () => {
@@ -311,6 +307,8 @@ async function initGuppyViewer() {
   (window as any).gsap = gsap;
   (window as any).cardRoot = cardRoot;
   const resetToCenter = () => {
+    const viewportW = Math.round(window.visualViewport?.width || window.innerWidth);
+    const viewportH = Math.round(window.visualViewport?.height || window.innerHeight);
     app.renderer.resize(window.innerWidth, window.innerHeight);
     const zoom = (window as any).currentCardZoom || 1.0;
 
@@ -318,15 +316,35 @@ async function initGuppyViewer() {
     const hudBottom = hudEl ? Math.ceil(hudEl.getBoundingClientRect().bottom) : 44;
     const topOffset = Math.max(46, hudBottom + 10);
 
-    // Базовий масштаб картки враховує і ширину, і доступну висоту під HUD
-    const widthScale = (window.innerWidth - 28) / CARD_W;
-    const availH = Math.max(220, window.innerHeight - topOffset - 165);
-    const heightScale = availH / CARD_H;
-    const baseScale = Math.max(0.38, Math.min(widthScale, heightScale, 0.72));
-    const finalScale = baseScale * zoom;
-    cardRoot.scale.set(finalScale);
+    const bannerClearance = getInstallBannerClearance();
+    const textVisible = !transOverlay.classList.contains("hidden");
+    const isExpandedWeb = !isDesktopTauri && transOverlay.classList.contains("is-expanded-locked");
 
-    cardRoot.x = window.innerWidth / 2;
+    // Резервуємо місце під карткою під плашку тексту й банер, щоб текст ніколи не накладався на картку
+    let reserveBelow = bannerClearance + 8;
+    if (textVisible) {
+      const textReserve = isExpandedWeb
+        ? Math.min(320, Math.max(195, Math.round(viewportH * 0.36)))
+        : Math.min(230, Math.max(155, Math.round(viewportH * 0.25)));
+      reserveBelow = bannerClearance + textReserve;
+    }
+
+    const widthScale = (viewportW - 28) / CARD_W;
+    const availH = Math.max(145, viewportH - topOffset - reserveBelow);
+    const heightScale = availH / CARD_H;
+    const baseScale = Math.max(0.30, Math.min(widthScale, heightScale, 0.72));
+    let finalScale = baseScale * zoom;
+
+    // У веб/мобільному браузері навіть при великому зумі (125–200%) не заїжджаємо карткою на текстову плашку
+    if (!isDesktopTauri && textVisible) {
+      const maxCardHWithText = Math.max(145, viewportH - topOffset - bannerClearance - 116);
+      const maxScaleByHeight = maxCardHWithText / CARD_H;
+      const maxScaleByWidth = (viewportW - 12) / CARD_W;
+      finalScale = Math.min(finalScale, Math.max(baseScale, Math.min(maxScaleByHeight, maxScaleByWidth)));
+    }
+
+    cardRoot.scale.set(finalScale);
+    cardRoot.x = viewportW / 2;
     cardRoot.y = topOffset + (CARD_H * finalScale) / 2;
     alignTranslationUnderCard();
   };
@@ -1324,6 +1342,7 @@ async function initGuppyViewer() {
           }
         } catch {}
       }
+      resetToCenter();
       return;
     }
 
@@ -1334,7 +1353,7 @@ async function initGuppyViewer() {
       if (btn) {
         btn.innerHTML = "📜 Текст";
         btn.classList.remove("is-pinned");
-        btn.title = "Режим 2/3: Закріпити та розгорнути весь текст без прокручування";
+        btn.title = "Режим 2/3: Розгорнути більше тексту";
       }
       if (isTauriEnv) {
         try {
@@ -1344,23 +1363,23 @@ async function initGuppyViewer() {
           }
         } catch {}
       }
-      alignTranslationUnderCard();
+      resetToCenter();
       return;
     }
 
-    // Режим "expanded" (🔒 Текст): розгортаємо весь текст без скролу та підганяємо висоту вікна
+    // Режим "expanded" (🔒 Текст): більше місця під текст строго під карткою без накладання
     transOverlay.classList.add("is-expanded-locked");
     if (btn) {
       btn.innerHTML = "🔒 Текст";
       btn.classList.add("is-pinned");
       btn.title = "Режим 3/3: Приховати вікно тексту";
     }
-    alignTranslationUnderCard();
+    resetToCenter();
 
     const fitExpandedWindow = async () => {
       if (textOverlayMode !== "expanded") return;
       alignTranslationUnderCard();
-      if (!isTauriEnv) return;
+      if (!isDesktopTauri) return;
       try {
         if (!(window as any).__baseWinSize) {
           (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };

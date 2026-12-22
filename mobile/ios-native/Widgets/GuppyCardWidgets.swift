@@ -156,18 +156,19 @@ struct GuppyCardWidgetEntryView: View {
         case .accessoryInline:
             Text("🃏 \(entry.card?.displayTitle ?? "GuppyCard")")
         case .systemSmall:
-            ZStack(alignment: .bottom) {
+            VStack(spacing: 3) {
                 if let img = entry.image {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .padding(2)
                 } else {
                     Text("🃏\n\(entry.card?.displayTitle ?? "GuppyCard")")
                         .font(.caption.bold())
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if entry.showOverlay, let card = entry.card {
                     Text(card.displayTitle)
@@ -175,9 +176,9 @@ struct GuppyCardWidgetEntryView: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
-                        .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 5)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 }
             }
         case .systemLarge:
