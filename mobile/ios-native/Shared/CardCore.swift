@@ -4,6 +4,8 @@ import UIKit
 import ImageIO
 import zlib
 
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
 public enum CardDataMode: String, Codable, CaseIterable {
     case online = "ONLINE"
     case offlineSQLite = "OFFLINE_SQLITE"
@@ -22,6 +24,37 @@ public struct CardRecord: Codable, Identifiable, Equatable {
     public let priceUah: Double
     public let priceUsd: Double
     public let rulesSummary: String
+    public let attacksText: String
+
+    public init(
+        id: String,
+        nameEn: String,
+        nameUk: String,
+        supertype: String,
+        element: String,
+        hp: String,
+        setNameUa: String,
+        cardNumber: String,
+        rarity: String,
+        priceUah: Double,
+        priceUsd: Double,
+        rulesSummary: String,
+        attacksText: String = ""
+    ) {
+        self.id = id
+        self.nameEn = nameEn
+        self.nameUk = nameUk
+        self.supertype = supertype
+        self.element = element
+        self.hp = hp
+        self.setNameUa = setNameUa
+        self.cardNumber = cardNumber
+        self.rarity = rarity
+        self.priceUah = priceUah
+        self.priceUsd = priceUsd
+        self.rulesSummary = rulesSummary
+        self.attacksText = attacksText
+    }
 
     public var displayTitle: String {
         if !nameUk.isEmpty { return nameUk }
@@ -29,9 +62,17 @@ public struct CardRecord: Codable, Identifiable, Equatable {
         return id
     }
 
+    public var cleanHp: String {
+        let t = hp.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty || t == "0" || t.lowercased() == "null" || t == "<null>" {
+            return ""
+        }
+        return t
+    }
+
     public var subtitleLine: String {
         var parts: [String] = []
-        if !hp.isEmpty && hp != "0" { parts.append("HP \(hp)") }
+        if !cleanHp.isEmpty { parts.append("HP \(cleanHp)") }
         if !element.isEmpty { parts.append(element) }
         if !setNameUa.isEmpty { parts.append(setNameUa) }
         if priceUah > 0 { parts.append("\(Int(priceUah)) ₴") }
@@ -53,6 +94,10 @@ public struct FilterConfig: Codable, Equatable {
 public enum SharedPaths {
     public static let appGroupId = "group.com.guppylm.cardbase"
 
+    public static var isRunningInExtension: Bool {
+        Bundle.main.bundlePath.hasSuffix(".appex")
+    }
+
     public static var containerURL: URL {
         if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) {
             return url
@@ -72,10 +117,24 @@ public enum SharedPaths {
         containerURL.appendingPathComponent("cards_web_v2.json.gz")
     }
 
+    /// Tiny pre-filtered pool (~20 KB) shared with WidgetKit so the 30 MB extension NEVER gunzips the 48 MB JSON.
+    public static var widgetPoolURL: URL {
+        containerURL.appendingPathComponent("widget_pool_v1.json")
+    }
+
     public static var imageCacheDir: URL {
         let dir = containerURL.appendingPathComponent("card_images", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        excludeFromBackup(dir)
         return dir
+    }
+
+    /// Apple App Store Guideline 2.23: large re-downloadable caches/databases must be excluded from iCloud Backup.
+    public static func excludeFromBackup(_ url: URL) {
+        var mutableUrl = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableUrl.setResourceValues(values)
     }
 }
 
@@ -140,6 +199,127 @@ public enum SharedStore {
         }
         return card
     }
+
+    public static func saveWidgetPool(_ cards: [CardRecord]) {
+        guard let data = try? JSONEncoder().encode(cards) else { return }
+        try? data.write(to: SharedPaths.widgetPoolURL, options: .atomic)
+        SharedPaths.excludeFromBackup(SharedPaths.widgetPoolURL)
+    }
+
+    public static func loadWidgetPool() -> [CardRecord] {
+        guard let data = try? Data(contentsOf: SharedPaths.widgetPoolURL),
+              let cards = try? JSONDecoder().decode([CardRecord].self, from: data) else {
+            return []
+        }
+        return cards
+    }
+}
+
+/// Typed Codable representation of cards_web.json.gz — skips ~26 unused fields and decodes JSON null HP cleanly.
+struct RawCatalogCard: Decodable {
+    let id: String?
+    let name_en: String?
+    let name_uk: String?
+    let supertype: String?
+    let primary_element: String?
+    let hp: FlexibleString?
+    let set_name_ua: String?
+    let set_name_en: String?
+    let card_number: FlexibleString?
+    let rarity_name: String?
+    let price_estimate_2026_uah: Double?
+    let price_estimate_2026_usd: Double?
+    let rules_summary: String?
+    let attacks_json: String?
+}
+
+struct FlexibleString: Decodable {
+    let value: String
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            value = ""
+        } else if let s = try? container.decode(String.self) {
+            value = s
+        } else if let i = try? container.decode(Int.self) {
+            value = String(i)
+        } else if let d = try? container.decode(Double.self) {
+            value = String(d)
+        } else {
+            value = ""
+        }
+    }
+}
+
+struct RawAttack: Decodable {
+    let name: String?
+    let name_uk: String?
+    let damage: FlexibleString?
+    let text: String?
+    let text_uk: String?
+}
+
+public enum CardCatalogParser {
+    public static func formatAttacks(_ rawJson: String) -> String {
+        let trimmed = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "[]" { return "" }
+        guard let data = trimmed.data(using: .utf8),
+              let attacks = try? JSONDecoder().decode([RawAttack].self, from: data) else {
+            return ""
+        }
+        return attacks.compactMap { a -> String? in
+            let name = (a.name_uk?.isEmpty == false ? a.name_uk! : (a.name ?? "")).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let dmg = (a.damage?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = (a.text_uk?.isEmpty == false ? a.text_uk! : (a.text ?? "")).trimmingCharacters(in: .whitespacesAndNewlines)
+            let header = dmg.isEmpty ? "⚔️ \(name)" : "⚔️ \(name) (\(dmg))"
+            return text.isEmpty ? header : "\(header): \(text)"
+        }.joined(separator: "\n")
+    }
+
+    public static func decodeCatalogJSON(_ jsonData: Data) throws -> [CardRecord] {
+        let raw = try JSONDecoder().decode([RawCatalogCard].self, from: jsonData)
+        var result: [CardRecord] = []
+        result.reserveCapacity(raw.count)
+        for o in raw {
+            guard let id = o.id, !id.isEmpty else { continue }
+            let setUa = o.set_name_ua?.isEmpty == false ? o.set_name_ua! : (o.set_name_en ?? "")
+            result.append(
+                CardRecord(
+                    id: id,
+                    nameEn: o.name_en ?? "",
+                    nameUk: o.name_uk ?? "",
+                    supertype: o.supertype ?? "",
+                    element: o.primary_element ?? "",
+                    hp: o.hp?.value ?? "",
+                    setNameUa: setUa,
+                    cardNumber: o.card_number?.value ?? "",
+                    rarity: o.rarity_name ?? "",
+                    priceUah: o.price_estimate_2026_uah ?? 0,
+                    priceUsd: o.price_estimate_2026_usd ?? 0,
+                    rulesSummary: o.rules_summary ?? "",
+                    attacksText: formatAttacks(o.attacks_json ?? "")
+                )
+            )
+        }
+        return result
+    }
+
+    public static func filterCards(_ all: [CardRecord], filter: FilterConfig, favorites: Set<String>) -> [CardRecord] {
+        let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return all.filter { c in
+            if filter.onlyFavorites && !favorites.contains(c.id) { return false }
+            if !filter.element.isEmpty && c.element != filter.element { return false }
+            if !filter.supertype.isEmpty && c.supertype != filter.supertype { return false }
+            if !q.isEmpty {
+                let hit = c.id.localizedCaseInsensitiveContains(q) ||
+                    c.nameUk.localizedCaseInsensitiveContains(q) ||
+                    c.nameEn.localizedCaseInsensitiveContains(q)
+                if !hit { return false }
+            }
+            return true
+        }
+    }
 }
 
 public enum TcgdexUrlResolver {
@@ -195,6 +375,7 @@ public enum TcgdexUrlResolver {
         for (serie, tSet) in setPairs {
             for n in nums {
                 list.append("https://assets.tcgdex.net/en/\(serie)/\(tSet)/\(n)/high.png")
+                list.append("https://assets.tcgdex.net/en/\(serie)/\(tSet)/\(n)/high.webp")
             }
         }
         return list.compactMap { URL(string: $0) }
@@ -268,7 +449,11 @@ public final class CardDatabaseService {
             throw NSError(domain: "GuppyDB", code: 1, userInfo: [NSLocalizedDescriptionKey: "Помилка завантаження SQLite БД"])
         }
         let unpacked = try GzipDecompressor.gunzip(data)
+        guard unpacked.count > 100_000 else {
+            throw NSError(domain: "GuppyDB", code: 2, userInfo: [NSLocalizedDescriptionKey: "Пошкоджений архів SQLite БД"])
+        }
         try unpacked.write(to: SharedPaths.localSqliteURL, options: .atomic)
+        SharedPaths.excludeFromBackup(SharedPaths.localSqliteURL)
         SharedStore.saveDataMode(.offlineSQLite)
         return Int64(unpacked.count)
     }
@@ -278,30 +463,58 @@ public final class CardDatabaseService {
         SharedStore.saveDataMode(.online)
     }
 
-    public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil) async -> CardRecord? {
+    /// Populates a compact 60-card filtered pool (~20 KB) for the 30 MB WidgetKit extension.
+    public func refreshWidgetPool(filter: FilterConfig) async {
+        guard !SharedPaths.isRunningInExtension else { return }
         if SharedStore.loadDataMode() == .offlineSQLite && isLocalSqliteInstalled {
-            if let card = querySqliteRandom(filter: filter, excludeId: excludeId) {
+            return
+        }
+        if let all = try? await loadOnlineCatalog() {
+            let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
+            let matching = CardCatalogParser.filterCards(all, filter: filter, favorites: favs)
+            let sample = Array(matching.shuffled().prefix(60))
+            if !sample.isEmpty {
+                SharedStore.saveWidgetPool(sample)
+            }
+        }
+    }
+
+    public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil) async -> CardRecord? {
+        // 1. Offline SQLite works safely in BOTH Main App and 30 MB WidgetKit extension (<2 MB RAM).
+        if SharedStore.loadDataMode() == .offlineSQLite && isLocalSqliteInstalled {
+            if let card = querySqliteRandom(at: SharedPaths.localSqliteURL.path, filter: filter, favorites: SharedStore.loadFavorites(), excludeId: excludeId) {
                 SharedStore.saveCurrentCard(card)
                 return card
             }
         }
-        if let all = try? await loadOnlineCatalog() {
+
+        // 2. Inside WidgetKit extension (30 MB Jetsam ceiling): NEVER gunzip the 48 MB JSON; read tiny widget_pool_v1.json!
+        if SharedPaths.isRunningInExtension {
             let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
-            let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let matching = all.filter { c in
-                if filter.onlyFavorites && !favs.contains(c.id) { return false }
-                if !filter.element.isEmpty && c.element != filter.element { return false }
-                if !filter.supertype.isEmpty && c.supertype != filter.supertype { return false }
-                if !q.isEmpty {
-                    let hit = c.id.lowercased().contains(q) || c.nameUk.lowercased().contains(q) || c.nameEn.lowercased().contains(q)
-                    if !hit { return false }
-                }
-                return true
-            }
-            let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
+            let cachedPool = SharedStore.loadWidgetPool()
+            let matching = CardCatalogParser.filterCards(cachedPool, filter: filter, favorites: favs)
+            let source = matching.isEmpty ? cachedPool : matching
+            let pool = (excludeId != nil && source.count > 1) ? source.filter { $0.id != excludeId } : source
             if let picked = pool.randomElement() {
                 SharedStore.saveCurrentCard(picked)
                 return picked
+            }
+            return SharedStore.loadCurrentCard()
+        }
+
+        // 3. Main App online mode: decode Codable catalog and keep widget_pool_v1.json warm for WidgetKit.
+        if let all = try? await loadOnlineCatalog() {
+            let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
+            let matching = CardCatalogParser.filterCards(all, filter: filter, favorites: favs)
+            if !matching.isEmpty {
+                if SharedStore.loadWidgetPool().isEmpty {
+                    SharedStore.saveWidgetPool(Array(matching.shuffled().prefix(60)))
+                }
+                let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
+                if let picked = pool.randomElement() {
+                    SharedStore.saveCurrentCard(picked)
+                    return picked
+                }
             }
         }
         return SharedStore.loadCurrentCard()
@@ -320,48 +533,61 @@ public final class CardDatabaseService {
         return result
     }
 
-    public func loadOnlineCatalog() async throws -> [CardRecord] {
-        if let cached = onlineMemoryCache, !cached.isEmpty {
+    public func loadOnlineCatalog(forceRefresh: Bool = false) async throws -> [CardRecord] {
+        if !forceRefresh, let cached = onlineMemoryCache, !cached.isEmpty {
             return cached
         }
+        let diskExists = !forceRefresh && FileManager.default.fileExists(atPath: SharedPaths.onlineCatalogGzURL.path)
         let gzData: Data
-        if FileManager.default.fileExists(atPath: SharedPaths.onlineCatalogGzURL.path),
+        if diskExists,
            let disk = try? Data(contentsOf: SharedPaths.onlineCatalogGzURL),
            disk.count > 100_000 {
             gzData = disk
         } else {
-            let (downloaded, _) = try await URLSession.shared.data(from: Self.onlineURL)
-            try? downloaded.write(to: SharedPaths.onlineCatalogGzURL, options: .atomic)
-            gzData = downloaded
+            gzData = try await downloadOnlineCatalogGz()
         }
-        let jsonData = try GzipDecompressor.gunzip(gzData)
-        guard let rawArr = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
-            return []
+
+        do {
+            let cards = try autoreleasepool {
+                let jsonData = try GzipDecompressor.gunzip(gzData)
+                return try CardCatalogParser.decodeCatalogJSON(jsonData)
+            }
+            onlineMemoryCache = cards
+            return cards
+        } catch {
+            // Auto-recover once if cached .gz was truncated/corrupted (parity with Android CardRepository)
+            if diskExists {
+                try? FileManager.default.removeItem(at: SharedPaths.onlineCatalogGzURL)
+                let freshGz = try await downloadOnlineCatalogGz()
+                let cards = try autoreleasepool {
+                    let jsonData = try GzipDecompressor.gunzip(freshGz)
+                    return try CardCatalogParser.decodeCatalogJSON(jsonData)
+                }
+                onlineMemoryCache = cards
+                return cards
+            }
+            throw error
         }
-        let cards: [CardRecord] = rawArr.compactMap { o in
-            guard let id = o["id"] as? String, !id.isEmpty else { return nil }
-            return CardRecord(
-                id: id,
-                nameEn: (o["name_en"] as? String) ?? "",
-                nameUk: (o["name_uk"] as? String) ?? "",
-                supertype: (o["supertype"] as? String) ?? "",
-                element: (o["primary_element"] as? String) ?? "",
-                hp: "\(o["hp"] ?? "")",
-                setNameUa: (o["set_name_ua"] as? String) ?? (o["set_name_en"] as? String) ?? "",
-                cardNumber: (o["card_number"] as? String) ?? "",
-                rarity: (o["rarity_name"] as? String) ?? "",
-                priceUah: (o["price_estimate_2026_uah"] as? Double) ?? 0,
-                priceUsd: (o["price_estimate_2026_usd"] as? Double) ?? 0,
-                rulesSummary: (o["rules_summary"] as? String) ?? ""
-            )
-        }
-        onlineMemoryCache = cards
-        return cards
     }
 
-    private func querySqliteRandom(filter: FilterConfig, excludeId: String?) -> CardRecord? {
+    private func downloadOnlineCatalogGz() async throws -> Data {
+        let (downloaded, resp) = try await URLSession.shared.data(from: Self.onlineURL)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), downloaded.count > 100_000 else {
+            throw NSError(domain: "GuppyDB", code: 3, userInfo: [NSLocalizedDescriptionKey: "Не вдалося завантажити онлайн-каталог"])
+        }
+        try? downloaded.write(to: SharedPaths.onlineCatalogGzURL, options: .atomic)
+        SharedPaths.excludeFromBackup(SharedPaths.onlineCatalogGzURL)
+        return downloaded
+    }
+
+    public func querySqliteRandom(
+        at dbPath: String,
+        filter: FilterConfig,
+        favorites: Set<String>,
+        excludeId: String?
+    ) -> CardRecord? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(SharedPaths.localSqliteURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               let dbPtr = db else {
             return nil
         }
@@ -378,24 +604,27 @@ public final class CardDatabaseService {
             bindings.append(filter.supertype)
         }
         if filter.onlyFavorites {
-            let favs = Array(SharedStore.loadFavorites())
+            let favs = Array(favorites)
             if favs.isEmpty { return nil }
             let ph = favs.map { _ in "?" }.joined(separator: ",")
             clauses.append("id IN (\(ph))")
             bindings.append(contentsOf: favs)
         }
-        if let excl = excludeId, !excl.isEmpty {
+
+        let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty, let excl = excludeId, !excl.isEmpty {
             clauses.append("id != ?")
             bindings.append(excl)
         }
 
         let whereSql = clauses.isEmpty ? "1=1" : clauses.joined(separator: " AND ")
+        let limitSql = q.isEmpty ? "ORDER BY RANDOM() LIMIT 1" : ""
         let sql = """
         SELECT id, COALESCE(name_en,''), COALESCE(name_uk,''), COALESCE(supertype,''),
                COALESCE(primary_element,''), COALESCE(hp,''), COALESCE(set_name_ua, set_name_en, ''),
                COALESCE(card_number,''), COALESCE(rarity_name,''), COALESCE(price_estimate_2026_uah, 0),
-               COALESCE(price_estimate_2026_usd, 0), COALESCE(rules_summary,'')
-        FROM cards WHERE \(whereSql) ORDER BY RANDOM() LIMIT 1
+               COALESCE(price_estimate_2026_usd, 0), COALESCE(rules_summary,''), COALESCE(attacks_json,'')
+        FROM cards WHERE \(whereSql) \(limitSql)
         """
 
         var stmt: OpaquePointer?
@@ -405,15 +634,16 @@ public final class CardDatabaseService {
         defer { sqlite3_finalize(s) }
 
         for (idx, val) in bindings.enumerated() {
-            sqlite3_bind_text(s, Int32(idx + 1), (val as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(s, Int32(idx + 1), (val as NSString).utf8String, -1, SQLITE_TRANSIENT)
         }
 
-        if sqlite3_step(s) == SQLITE_ROW {
-            func col(_ i: Int32) -> String {
-                guard let cStr = sqlite3_column_text(s, i) else { return "" }
-                return String(cString: cStr)
-            }
-            return CardRecord(
+        func col(_ i: Int32) -> String {
+            guard let cStr = sqlite3_column_text(s, i) else { return "" }
+            return String(cString: cStr)
+        }
+
+        func readRow() -> CardRecord {
+            CardRecord(
                 id: col(0),
                 nameEn: col(1),
                 nameUk: col(2),
@@ -425,10 +655,37 @@ public final class CardDatabaseService {
                 rarity: col(8),
                 priceUah: sqlite3_column_double(s, 9),
                 priceUsd: sqlite3_column_double(s, 10),
-                rulesSummary: col(11)
+                rulesSummary: col(11),
+                attacksText: CardCatalogParser.formatAttacks(col(12))
             )
         }
-        return nil
+
+        if q.isEmpty {
+            if sqlite3_step(s) == SQLITE_ROW {
+                return readRow()
+            }
+            if excludeId != nil {
+                return querySqliteRandom(at: dbPath, filter: filter, favorites: favorites, excludeId: nil)
+            }
+            return nil
+        } else {
+            // Unicode case-insensitive Cyrillic/Latin search (SQLite LIKE is ASCII-only for Cyrillic)
+            var matches: [CardRecord] = []
+            while sqlite3_step(s) == SQLITE_ROW {
+                let id = col(0)
+                let en = col(1)
+                let uk = col(2)
+                if id.localizedCaseInsensitiveContains(q) ||
+                    en.localizedCaseInsensitiveContains(q) ||
+                    uk.localizedCaseInsensitiveContains(q) {
+                    matches.append(readRow())
+                    if matches.count >= 200 { break }
+                }
+            }
+            guard !matches.isEmpty else { return nil }
+            let pool = (excludeId != nil && matches.count > 1) ? matches.filter { $0.id != excludeId } : matches
+            return pool.randomElement()
+        }
     }
 
     public func loadCardImage(cardId: String, maxPixelSize: CGFloat = 520) async -> UIImage? {
@@ -444,6 +701,7 @@ public final class CardDatabaseService {
                (200...299).contains(http.statusCode),
                data.count > 512 {
                 try? data.write(to: cachedURL, options: .atomic)
+                SharedPaths.excludeFromBackup(cachedURL)
                 if let img = Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize) {
                     return img
                 }

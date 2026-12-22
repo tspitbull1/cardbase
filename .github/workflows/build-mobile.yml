@@ -245,6 +245,51 @@ jobs:
         working-directory: mobile/ios-native
         run: xcodegen generate
 
+      - name: Run iOS Simulator XCTests & Live App Launch QA
+        working-directory: mobile/ios-native
+        run: |
+          SIM_UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for rt, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in rt: continue
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      print(d["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')
+          echo "Using iOS Simulator UDID: $SIM_UDID"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+
+          # 1. Run XCTests on live iOS Simulator
+          xcodebuild \
+            -project GuppyCardiOS.xcodeproj \
+            -scheme GuppyCardApp \
+            -sdk iphonesimulator \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+          # 2. Install & launch built Simulator app, capture live screenshot
+          mkdir -p "${RUNNER_TEMP}/ios-sim-qa"
+          SIM_APP="build-sim/Build/Products/Debug-iphonesimulator/GuppyCardApp.app"
+          xcrun simctl install "$SIM_UDID" "$SIM_APP"
+          xcrun simctl launch "$SIM_UDID" com.guppylm.cardbase.ios | tee "${RUNNER_TEMP}/ios-sim-qa/launch.txt"
+          sleep 12
+          xcrun simctl io "$SIM_UDID" screenshot "${RUNNER_TEMP}/ios-sim-qa/ios_simulator_app.png"
+          xcrun simctl terminate "$SIM_UDID" com.guppylm.cardbase.ios || true
+          ls -lh "${RUNNER_TEMP}/ios-sim-qa/"
+
+      - name: Upload iOS Simulator QA screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: iOS-Simulator-QA-Screenshot
+          path: ${{ runner.temp }}/ios-sim-qa/
+
       - name: Build iOS App + WidgetKit Extension (Device arm64 unsigned verification)
         working-directory: mobile/ios-native
         run: |

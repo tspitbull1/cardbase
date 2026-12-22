@@ -78,3 +78,23 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.guppylm.cardbase.ios.widgets
         OTHER_LDFLAGS: "-lsqlite3 -lz"
+  GuppyCardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: GuppyCardApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.guppylm.cardbase.ios.tests
+        OTHER_LDFLAGS: "-lsqlite3 -lz"
+schemes:
+  GuppyCardApp:
+    build:
+      targets:
+        GuppyCardApp: all
+        GuppyCardTests: [test]
+    test:
+      targets:
+        - GuppyCardTests
