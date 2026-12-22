@@ -314,6 +314,52 @@ async function initGuppyViewer() {
   let isFlipping = false;
 
   const tcgdexApiCache = new Map<string, string | null>();
+  const noScanSets = new Set<string>(["me55c", "mcd14", "mcd15", "mcd17", "mcd18"]);
+  const failedPtcgSets = new Set<string>(["me2pt5", "me3", "me4", "me5", "me6", "me55", ...noScanSets]);
+  const MAX_TEXTURE_CACHE = 12; // ~5–8 МБ RAM/GPU максимум (захист від витоку пам'яті в браузері)
+  const textureLruCache = new Map<string, Texture>();
+  const inFlightTextureLoads = new Map<string, Promise<Texture>>();
+  const protectedTextureKeys = new Set<string>();
+  let activeFrontTextureKey: string | null = null;
+  let cachedBackTexture: Texture | null = null;
+  let cachedBackSrc: string | null = null;
+
+  const isTextureUsable = (tex: Texture | null | undefined): tex is Texture => {
+    return Boolean(tex && tex !== Texture.EMPTY && !tex.destroyed && tex.source && !tex.source.destroyed);
+  };
+
+  const touchTextureLru = (key: string, tex: Texture) => {
+    if (textureLruCache.has(key)) {
+      textureLruCache.delete(key);
+    }
+    textureLruCache.set(key, tex);
+    // Витісняємо найстаріші текстури, не чіпаючи активну на екрані, буфер наперед і сорочку картки
+    for (const [oldKey, oldTex] of textureLruCache) {
+      if (textureLruCache.size <= MAX_TEXTURE_CACHE) break;
+      if (
+        oldKey === activeFrontTextureKey ||
+        oldKey === key ||
+        protectedTextureKeys.has(oldKey) ||
+        oldTex === cachedBackTexture
+      ) {
+        continue;
+      }
+      textureLruCache.delete(oldKey);
+      try {
+        if (oldTex && oldTex !== Texture.EMPTY && !oldTex.destroyed) {
+          oldTex.destroy(true);
+        }
+      } catch {
+        // ignore already-destroyed texture
+      }
+    }
+  };
+
+  const getCardSetCode = (cardId?: string): string => {
+    if (!cardId) return "";
+    const dash = cardId.lastIndexOf("-");
+    return dash > 0 ? cardId.slice(0, dash).trim().toLowerCase() : "";
+  };
 
   const buildTcgdexImageCandidates = (cardId?: string): string[] => {
     if (!cardId) return [];
@@ -323,11 +369,18 @@ async function initGuppyViewer() {
     const rawNum = cardId.slice(dash + 1).split("/")[0].trim();
     if (!rawSet || !rawNum) return [];
 
+    if (noScanSets.has(rawSet)) {
+      // Для цих сетів на обох CDN немає опублікованих сканів — не генеруємо завідомо 404 URL
+      return [];
+    }
+
     const setPairs: Array<[string, string]> = [];
     if (rawSet === "rsv10pt5") {
       setPairs.push(["sv", "sv10.5w"], ["sv", "sv10.5b"]);
     } else if (rawSet === "zsv10pt5") {
       setPairs.push(["sv", "sv10.5b"], ["sv", "sv10.5w"]);
+    } else if (rawSet === "me55") {
+      setPairs.push(["me", "30th"]);
     } else if (rawSet.startsWith("me")) {
       const rest = rawSet.slice(2).replace("pt", ".");
       const first = rest.split(".")[0];
@@ -367,7 +420,7 @@ async function initGuppyViewer() {
     try {
       const rawNum = cardId && cardId.includes("-") ? cardId.slice(cardId.lastIndexOf("-") + 1).split("/")[0].trim() : "";
       const params = new URLSearchParams({ name: nameEn });
-      if (rawNum) params.set("localId", rawNum);
+      if (rawNum && !noScanSets.has(getCardSetCode(cardId))) params.set("localId", rawNum);
       const resp = await fetch(`https://api.tcgdex.net/v2/en/cards?${params.toString()}`);
       if (resp.ok) {
         const list = await resp.json();
@@ -387,41 +440,93 @@ async function initGuppyViewer() {
     return null;
   };
 
+  const getTextureCacheKey = (src: string, metaHint?: { cardId?: string; nameEn?: string }): string => {
+    if (metaHint?.cardId) return `card:${metaHint.cardId}`;
+    return `src:${src.trim()}`;
+  };
+
   const loadTexture = (src: string, metaHint?: { cardId?: string; nameEn?: string }): Promise<Texture> => {
-    return new Promise((resolve) => {
+    const cacheKey = getTextureCacheKey(src, metaHint);
+    const cached = textureLruCache.get(cacheKey);
+    if (isTextureUsable(cached)) {
+      touchTextureLru(cacheKey, cached);
+      return Promise.resolve(cached);
+    } else if (cached) {
+      textureLruCache.delete(cacheKey);
+    }
+    const pending = inFlightTextureLoads.get(cacheKey);
+    if (pending) return pending;
+
+    const task = new Promise<Texture>((resolve) => {
       let finalSrc = src.trim();
-      if (!finalSrc.startsWith("data:") && !finalSrc.startsWith("http") && !finalSrc.startsWith("/") && !finalSrc.startsWith("asset:")) {
+      if (
+        !finalSrc.startsWith("data:") &&
+        !finalSrc.startsWith("http") &&
+        !finalSrc.startsWith("/") &&
+        !finalSrc.startsWith("./") &&
+        !finalSrc.startsWith("asset:")
+      ) {
         finalSrc = `data:image/png;base64,${finalSrc}`;
       }
 
-      const candidates: string[] = [finalSrc];
-      if (finalSrc.includes("_hires.png")) {
-        candidates.push(finalSrc.replace("_hires.png", ".png"));
-      }
-      if (finalSrc.startsWith("http") && metaHint?.cardId) {
-        for (const u of buildTcgdexImageCandidates(metaHint.cardId)) {
-          if (!candidates.includes(u)) candidates.push(u);
+      const setCode = getCardSetCode(metaHint?.cardId);
+      const isPtcgUrl = finalSrc.includes("images.pokemontcg.io/");
+      const skipPtcg = Boolean(setCode && isPtcgUrl && failedPtcgSets.has(setCode));
+      const candidates: string[] = [];
+
+      if (setCode && noScanSets.has(setCode) && isPtcgUrl) {
+        candidates.push(new URL("card_back.webp", document.baseURI).href);
+      } else {
+        if (!skipPtcg) {
+          candidates.push(finalSrc);
+          if (finalSrc.includes("_hires.png")) {
+            candidates.push(finalSrc.replace("_hires.png", ".png"));
+          }
         }
+        if (finalSrc.startsWith("http") && metaHint?.cardId) {
+          for (const u of buildTcgdexImageCandidates(metaHint.cardId)) {
+            if (!candidates.includes(u)) candidates.push(u);
+          }
+        }
+      }
+      if (candidates.length === 0) {
+        candidates.push(finalSrc);
       }
 
       let idx = 0;
       let triedApi = false;
+      let ptcgFailed = false;
+
+      const finish = (tex: Texture, shouldCache: boolean) => {
+        inFlightTextureLoads.delete(cacheKey);
+        if (shouldCache && isTextureUsable(tex)) {
+          touchTextureLru(cacheKey, tex);
+        }
+        resolve(tex);
+      };
 
       const tryLoad = (url: string) => {
         const img = new Image();
         img.crossOrigin = "anonymous";
+        img.decoding = "async";
         img.onload = () => {
+          if (ptcgFailed && setCode && url.includes("assets.tcgdex.net/")) {
+            failedPtcgSets.add(setCode);
+          }
           const tex = Texture.from(img);
           tex.source.scaleMode = "linear";
-          resolve(tex);
+          finish(tex, true);
         };
-        img.onerror = async (e) => {
+        img.onerror = async () => {
+          if (url.includes("images.pokemontcg.io/")) {
+            ptcgFailed = true;
+          }
           idx += 1;
           if (idx < candidates.length) {
             tryLoad(candidates[idx]);
             return;
           }
-          if (!triedApi && finalSrc.startsWith("http") && metaHint?.nameEn) {
+          if (!triedApi && finalSrc.startsWith("http") && metaHint?.nameEn && !noScanSets.has(setCode)) {
             triedApi = true;
             const apiUrl = await lookupTcgdexApiImage(metaHint.cardId, metaHint.nameEn);
             if (apiUrl && !candidates.includes(apiUrl)) {
@@ -430,16 +535,21 @@ async function initGuppyViewer() {
               return;
             }
           }
-          console.warn("Помилка завантаження текстури:", e);
-          resolve(Texture.EMPTY);
+          finish(isTextureUsable(cachedBackTexture) ? cachedBackTexture : Texture.EMPTY, false);
         };
         img.src = url;
       };
       tryLoad(candidates[0]);
     });
+
+    inFlightTextureLoads.set(cacheKey, task);
+    return task;
   };
 
-  const renderCardData = async (card: any) => {
+  let renderGeneration = 0;
+
+  const renderCardData = async (card: any, preloadedTex?: Texture) => {
+    const myGen = ++renderGeneration;
     currentCard = card;
     const c = card;
     const meta = c.all_meta || c.allMeta || {};
@@ -706,23 +816,46 @@ async function initGuppyViewer() {
       }
     }
 
-    frontSpriteContainer.removeChildren();
     let rawImg = c.image_base64 || c.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
     const resolvedCardId = String(c.id || meta["id"] || "");
-    try {
-      if (resolvedCardId) {
-        const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId: resolvedCardId });
-        if (cachedDataUrl) rawImg = cachedDataUrl;
-      }
-    } catch (_) {}
-    if (rawImg && rawImg !== "None") {
+    const frontCacheKey = getTextureCacheKey(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
+
+    let frontTex: Texture | null = isTextureUsable(preloadedTex) ? preloadedTex : null;
+    if (!frontTex) {
       try {
-        const tex = await loadTexture(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
-        const sprite = new Sprite(tex);
+        if (resolvedCardId && isTauriEnv) {
+          const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId: resolvedCardId });
+          if (cachedDataUrl) rawImg = cachedDataUrl;
+        }
+      } catch (_) {}
+      if (myGen !== renderGeneration) return;
+      if (rawImg && rawImg !== "None") {
+        try {
+          frontTex = await loadTexture(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
+        } catch (err) {
+          console.error("Не вдалося завантажити текстуру картки:", err);
+        }
+      }
+    }
+    if (myGen !== renderGeneration) return;
+
+    if (frontTex) {
+      try {
+        const oldFront = frontSpriteContainer.removeChildren();
+        for (const child of oldFront) {
+          try {
+            child.destroy({ children: true, texture: false, textureSource: false });
+          } catch {}
+        }
+        activeFrontTextureKey = frontCacheKey;
+        if (isTextureUsable(frontTex)) {
+          touchTextureLru(frontCacheKey, frontTex);
+        }
+        const sprite = new Sprite(frontTex);
         sprite.anchor.set(0.5);
         sprite.width = CARD_W;
         sprite.height = CARD_H;
-        
+
         const imgMask = new Graphics().roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS).fill(0xffffff);
         sprite.mask = imgMask;
         frontSpriteContainer.addChild(imgMask, sprite);
@@ -731,10 +864,18 @@ async function initGuppyViewer() {
       }
     }
 
-    backSpriteContainer.removeChildren();
     const backImg = c.back_image_base64 || c.backImageBase64;
-    if (backImg) {
+    if (backImg && (cachedBackSrc !== backImg || !isTextureUsable(cachedBackTexture) || backSpriteContainer.children.length === 0)) {
       const backTex = await loadTexture(backImg);
+      if (myGen !== renderGeneration) return;
+      cachedBackTexture = backTex;
+      cachedBackSrc = backImg;
+      const oldBack = backSpriteContainer.removeChildren();
+      for (const child of oldBack) {
+        try {
+          child.destroy({ children: true, texture: false, textureSource: false });
+        } catch {}
+      }
       const backSprite = new Sprite(backTex);
       backSprite.anchor.set(0.5);
       backSprite.width = CARD_W;
@@ -868,15 +1009,217 @@ async function initGuppyViewer() {
     favBtn.classList.toggle("is-fav", isFav);
   };
 
-  const origRender = renderCardData;
-  const renderWithFav = async (c: any) => {
-    await origRender(c);
-    syncFavoriteStar();
+  const LOOKAHEAD_BUFFER_SIZE = 4; // Тримаємо 4 наступні картки завантаженими й декодованими наперед
+  type PrefetchMode = "deck" | "filter" | "random";
+  interface PrefetchEntry {
+    card: any;
+    cacheKey: string;
+    signature: string;
+    mode: PrefetchMode;
+    deckIdx?: number;
+    texPromise: Promise<Texture>;
+  }
+
+  let prefetchQueue: PrefetchEntry[] = [];
+  let prefetchSignature = "";
+  let prefetching = false;
+  let prefetchTimer: number | null = null;
+
+  const syncProtectedKeys = () => {
+    protectedTextureKeys.clear();
+    for (const item of prefetchQueue) {
+      if (item.cacheKey) protectedTextureKeys.add(item.cacheKey);
+    }
   };
 
+  const clearPrefetchQueue = () => {
+    prefetchQueue = [];
+    protectedTextureKeys.clear();
+  };
+
+  const getFilterSignature = (): string => {
+    if (activeDeckBrowseIds.length > 0) {
+      return `deck:${activeDeckBrowseIds.length}:${activeDeckBrowseIds[0]}:${activeDeckBrowseIds[activeDeckBrowseIds.length - 1]}`;
+    }
+    if (isFilterActive(activeFilter)) {
+      return `filter:${JSON.stringify(activeFilter)}`;
+    }
+    return "all";
+  };
+
+  const getCardPreviewMeta = (card: any) => {
+    const meta = card?.all_meta || card?.allMeta || {};
+    const rawImg = card?.image_base64 || card?.imageBase64 || meta["image_base64"] || meta["image_path"] || meta["image_url"] || "";
+    const resolvedCardId = String(card?.id || meta["id"] || "");
+    const enTitle = String(card?.name_en || card?.nameEn || "").trim();
+    const cacheKey = getTextureCacheKey(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
+    return { rawImg, resolvedCardId, enTitle, cacheKey };
+  };
+
+  const preloadCardTexture = async (card: any): Promise<Texture> => {
+    try {
+      let { rawImg, resolvedCardId, enTitle } = getCardPreviewMeta(card);
+      if (resolvedCardId && isTauriEnv) {
+        try {
+          const cachedDataUrl = await invoke<string | null>("get_cached_card_image", { cardId: resolvedCardId });
+          if (cachedDataUrl) rawImg = cachedDataUrl;
+        } catch {}
+      }
+      if (!rawImg || rawImg === "None") return Texture.EMPTY;
+      return await loadTexture(rawImg, { cardId: resolvedCardId, nameEn: enTitle });
+    } catch {
+      return Texture.EMPTY;
+    }
+  };
+
+  const topUpPrefetchQueue = async () => {
+    if (prefetching) return;
+    prefetching = true;
+    const sig = getFilterSignature();
+    try {
+      if (sig !== prefetchSignature) {
+        clearPrefetchQueue();
+        prefetchSignature = sig;
+      }
+
+      const mode: PrefetchMode =
+        activeDeckBrowseIds.length > 0 ? "deck" : isFilterActive(activeFilter) ? "filter" : "random";
+      const targetSize =
+        mode === "deck" ? Math.min(LOOKAHEAD_BUFFER_SIZE, activeDeckBrowseIds.length) : LOOKAHEAD_BUFFER_SIZE;
+
+      while (prefetchQueue.length < targetSize) {
+        if (getFilterSignature() !== sig) break;
+
+        let card: any = null;
+        let deckIdx: number | undefined;
+
+        if (mode === "deck") {
+          deckIdx = (activeDeckBrowseIdx + prefetchQueue.length) % activeDeckBrowseIds.length;
+          const nextId = activeDeckBrowseIds[deckIdx];
+          card = await invoke<any>("get_card_by_id", { cardId: nextId });
+        } else {
+          const excludeSet = new Set<string>(recentShownIds);
+          if (currentCard?.id) excludeSet.add(String(currentCard.id));
+          for (const item of prefetchQueue) {
+            if (item.card?.id) excludeSet.add(String(item.card.id));
+          }
+          const excludeIds = Array.from(excludeSet);
+
+          if (mode === "filter") {
+            const seqIdx = filterSeqIndex + prefetchQueue.length;
+            try {
+              card = await invoke<any>("get_filtered_card", {
+                filter: activeFilter,
+                seqIndex: seqIdx,
+                excludeIds,
+              });
+            } catch {
+              const minimalExclude = prefetchQueue.length > 0
+                ? prefetchQueue.map((item) => String(item.card?.id || "")).filter(Boolean)
+                : currentCard?.id
+                  ? [String(currentCard.id)]
+                  : [];
+              try {
+                card = await invoke<any>("get_filtered_card", {
+                  filter: activeFilter,
+                  seqIndex: seqIdx,
+                  excludeIds: minimalExclude,
+                });
+              } catch {
+                break;
+              }
+            }
+          } else {
+            card = await invoke<any>("get_random_card", { excludeIds });
+          }
+        }
+
+        if (!card || getFilterSignature() !== sig) break;
+
+        const { cacheKey } = getCardPreviewMeta(card);
+        const texPromise = preloadCardTexture(card);
+        prefetchQueue.push({ card, cacheKey, signature: sig, mode, deckIdx, texPromise });
+        syncProtectedKeys();
+      }
+    } catch {
+      // Фоновий буфер не повинен переривати основний UI
+    } finally {
+      prefetching = false;
+      if (getFilterSignature() !== sig) {
+        schedulePrefetchTopUp(20);
+      }
+    }
+  };
+
+  const schedulePrefetchTopUp = (delayMs = 35) => {
+    if (prefetchTimer !== null) {
+      window.clearTimeout(prefetchTimer);
+    }
+    prefetchTimer = window.setTimeout(() => {
+      prefetchTimer = null;
+      void topUpPrefetchQueue();
+    }, delayMs);
+  };
+
+  (window as any).__guppyPrefetchStatus = () => ({
+    buffered: prefetchQueue.length,
+    texturesCached: textureLruCache.size,
+    maxTextures: MAX_TEXTURE_CACHE,
+    lookahead: LOOKAHEAD_BUFFER_SIZE,
+  });
+
+  const origRender = renderCardData;
+  const renderWithFav = async (c: any, preloadedTex?: Texture) => {
+    await origRender(c, preloadedTex);
+    syncFavoriteStar();
+    schedulePrefetchTopUp();
+  };
+
+  let loadRandomGeneration = 0;
 
   const loadRandom = async () => {
+    const myLoadGen = ++loadRandomGeneration;
     try {
+      const sig = getFilterSignature();
+      if (sig !== prefetchSignature) {
+        clearPrefetchQueue();
+        prefetchSignature = sig;
+      }
+
+      if (prefetchQueue.length > 0) {
+        const nextEntry = prefetchQueue.shift()!;
+        syncProtectedKeys();
+
+        const deckAligned =
+          nextEntry.mode !== "deck" ||
+          (activeDeckBrowseIds.length > 0 &&
+            nextEntry.deckIdx === activeDeckBrowseIdx % activeDeckBrowseIds.length);
+
+        if (nextEntry.signature === sig && deckAligned && nextEntry.card) {
+          if (nextEntry.mode === "deck") {
+            activeDeckBrowseIdx = (activeDeckBrowseIdx + 1) % activeDeckBrowseIds.length;
+          } else {
+            if (currentCard?.id && !recentShownIds.includes(currentCard.id)) {
+              recentShownIds.push(currentCard.id);
+            }
+            if (nextEntry.mode === "filter") {
+              filterSeqIndex += 1;
+            }
+            if (nextEntry.card?.id && !recentShownIds.includes(nextEntry.card.id)) {
+              recentShownIds.push(nextEntry.card.id);
+            }
+            if (recentShownIds.length > 60) {
+              recentShownIds = recentShownIds.slice(-60);
+            }
+          }
+
+          const preloadedTex = await nextEntry.texPromise;
+          if (myLoadGen !== loadRandomGeneration) return;
+          await renderWithFav(nextEntry.card, preloadedTex);
+          return;
+        }
+      }
+
       if (activeDeckBrowseIds.length > 0) {
         const nextId = activeDeckBrowseIds[activeDeckBrowseIdx % activeDeckBrowseIds.length];
         activeDeckBrowseIdx = (activeDeckBrowseIdx + 1) % activeDeckBrowseIds.length;

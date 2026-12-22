@@ -1,13 +1,29 @@
-const CACHE_NAME = 'guppycard-pwa-v3';
+const CACHE_NAME = 'guppycard-pwa-v4';
+const IMG_CACHE_NAME = 'guppycard-images-v1';
+const MAX_IMG_CACHE_ENTRIES = 120;
+
+const trimImageCache = async () => {
+  try {
+    const cache = await caches.open(IMG_CACHE_NAME);
+    const keys = await cache.keys();
+    if (keys.length > MAX_IMG_CACHE_ENTRIES) {
+      const excess = keys.length - MAX_IMG_CACHE_ENTRIES;
+      await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+    }
+  } catch {
+    // ignore quota/cleanup errors
+  }
+};
 
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
+  const allowed = new Set([CACHE_NAME, IMG_CACHE_NAME]);
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !allowed.has(k)).map((k) => caches.delete(k)))
     ).then(() => clients.claim())
   );
 });
@@ -58,7 +74,29 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Stale-while-revalidate для зображень карток (pokemontcg.io, assets.tcgdex.net, іконки)
+  const isCardImageCdn =
+    url.hostname === 'images.pokemontcg.io' || url.hostname === 'assets.tcgdex.net';
+
+  if (isCardImageCdn) {
+    // Cache-first із лімітом 120 зображень (щоб не роздувати сховище та миттєво віддавати вже бачені картки)
+    e.respondWith(
+      caches.open(IMG_CACHE_NAME).then((cache) =>
+        cache.match(e.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(e.request).then((resp) => {
+            if (resp && resp.status === 200) {
+              const clone = resp.clone();
+              cache.put(e.request, clone).then(trimImageCache);
+            }
+            return resp;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Stale-while-revalidate для локальних іконок та інших асетів
   e.respondWith(
     caches.match(e.request).then((cached) => {
       const fetched = fetch(e.request)
