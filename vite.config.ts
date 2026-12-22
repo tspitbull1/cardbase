@@ -13,10 +13,17 @@ export default defineConfig({
     {
       name: "exclude-web-catalog-for-desktop-tauri",
       closeBundle() {
+        // Strip web-only SEO/PWA files from all Tauri bundles
+        if (tauriPlatform) {
+          for (const name of ["og-preview.png", "privacy.html", "sw.js", "manifest.json"]) {
+            const target = path.resolve("dist", name);
+            if (fs.existsSync(target)) fs.unlinkSync(target);
+          }
+        }
         // Keep cards_web.json.gz bundled on Web/PWA and Tauri Mobile (no bundled SQLite there).
         // Strip it only on desktop Tauri builds where SQLite is already bundled locally.
         if (!isDesktopTauri) return;
-        for (const name of ["cards_web.json.gz", "cards_web.json", "sw.js", "manifest.json"]) {
+        for (const name of ["cards_web.json.gz", "cards_web.json"]) {
           const target = path.resolve("dist", name);
           if (fs.existsSync(target)) fs.unlinkSync(target);
         }

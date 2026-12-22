@@ -1,11 +1,13 @@
 {
+  "id": "./",
+  "lang": "uk",
   "name": "GuppyCard Widget — Каталог карток Pokémon",
   "short_name": "GuppyCard",
-  "description": "Колекційний віджет карток Pokémon з українським перекладом та актуальними цінами НБУ",
+  "description": "3D-каталог 20 635+ карток Pokémon TCG українською, конструктор колод та актуальні ціни НБУ",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0d1117",
-  "theme_color": "#0d1117",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
   "icons": [
     {
       "src": "icon-512.png",
