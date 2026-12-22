@@ -1,14 +1,14 @@
 <div align="center">
 
 <a href="https://tspitbull1.github.io/cardbase/">
-  <img src="docs/assets/social-preview.png" alt="GuppyCard Widget — 3D Каталог карток Pokémon TCG українською, Конструктор колод і Віджети" width="100%" />
+  <img src="docs/assets/social-preview.png" alt="Pokémon Картки українською — база знань 20 635+ оригінальних карток TCG, ціни, правила, 3D-віджет для Web, Windows, Linux, Android та iOS" width="100%" />
 </a>
 
-# 🃏 GuppyCard Widget (`cardbase`)
+# 🃏 Pokémon Картки українською — База знань та 3D-віджет (`cardbase`)
 
-**3D-каталог 20 635+ карток Pokémon TCG українською, конструктор колод, масштабовані віджети та живі шпалери — для Web/PWA, Windows, Linux, Android та iPhone**
+**Величезна база знань (20 635+ оригінальних фізичних друкованих карток Pokémon TCG): повний український переклад, ринкові ціни, правила гри, конструктор колод, 3D анімований віджет і живі шпалери — для Web/PWA, Windows, Linux, Android та iPhone (iOS) із сертифікатами безпеки**
 
-*Open-source 3D Pokémon TCG card viewer, Ukrainian translation database (20,635+ cards), rule-compliant deck builder, resizable widgets, and live wallpapers built with Tauri v2, Rust, SQLite, PixiJS, Kotlin & SwiftUI.*
+*Ukrainian Pokémon TCG knowledge base (20,635+ original printed cards): full UA translation, market prices, rules, deck builder, animated 3D widget & live wallpapers across Web/PWA, Windows, Linux, Android & iOS (HTTPS/TLS, Zero-Tracking, PrivacyInfo, Play AAB & App Store ready).*
 
 [![Build Mobile Apps](https://github.com/tspitbull1/cardbase/actions/workflows/build-mobile.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/build-mobile.yml)
 [![Build Installers](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml)
