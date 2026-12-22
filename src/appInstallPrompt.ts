@@ -21,8 +21,8 @@ interface BeforeInstallPromptEvent extends Event {
 const REPO_SLUG = "tspitbull1/cardbase";
 const FALLBACK_TAG = "v0.1.0";
 const FALLBACK_BASE = `https://github.com/${REPO_SLUG}/releases/download/${FALLBACK_TAG}`;
-const DISMISS_STORAGE_KEY = "guppy_install_banner_dismissed_at_v1";
-const DISMISS_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 днів
+const DISMISS_SESSION_KEY = "guppy_install_banner_minimized_session_v2";
+const LEGACY_DISMISS_KEY = "guppy_install_banner_dismissed_at_v1";
 const RELEASE_CACHE_KEY = "guppy_latest_release_assets_v1";
 const MOBILE_GUIDE_URL = `https://github.com/${REPO_SLUG}/blob/main/docs/MOBILE_SIGNING_AND_INSTALL.md`;
 
@@ -96,25 +96,39 @@ function isStandalonePwa(): boolean {
   return false;
 }
 
-function isBannerDismissed(): boolean {
+function isBannerMinimizedForSession(): boolean {
   try {
+    localStorage.removeItem(LEGACY_DISMISS_KEY);
     const params = new URLSearchParams(window.location.search);
-    if (params.has("os")) return false; // При явному прев'ю ?os=... завжди показуємо банер
-    const raw = localStorage.getItem(DISMISS_STORAGE_KEY);
-    if (!raw) return false;
-    const ts = Number(raw);
-    if (!Number.isFinite(ts)) return false;
-    return Date.now() - ts < DISMISS_TTL_MS;
+    if (params.has("os")) return false; // При явному прев'ю ?os=... завжди показуємо повний банер
+    return sessionStorage.getItem(DISMISS_SESSION_KEY) === "1";
   } catch {
     return false;
   }
 }
 
-function markBannerDismissed(): void {
+function markBannerMinimizedForSession(): void {
   try {
-    localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()));
+    sessionStorage.setItem(DISMISS_SESSION_KEY, "1");
   } catch {
     // ignore
+  }
+}
+
+function getMiniPillLabel(platform: VisitorPlatform): string {
+  switch (platform) {
+    case "windows":
+      return "🪟 ⬇️ .exe";
+    case "linux":
+      return "🐧 ⬇️ Linux";
+    case "android":
+      return "🤖 ⬇️ APK";
+    case "ios":
+      return "🍎 📲 iPhone";
+    case "macos":
+      return "💻 ⬇️ Додаток";
+    default:
+      return "⬇️ Додаток";
   }
 }
 
@@ -313,6 +327,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
   let deferredPwaPrompt: BeforeInstallPromptEvent | null = null;
 
   const bannerEl = document.getElementById("os-install-banner");
+  const miniPillEl = document.getElementById("os-install-mini-pill") as HTMLButtonElement | null;
   const modalEl = document.getElementById("app-download-modal");
   const modalBodyEl = document.getElementById("app-download-modal-body");
   const modalSubtitleEl = document.getElementById("app-download-modal-subtitle");
@@ -320,6 +335,10 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
   const openFromInfoBtn = document.getElementById("btn-open-app-downloads");
 
   if (!bannerEl || !modalEl || !modalBodyEl) return;
+
+  if (miniPillEl) {
+    miniPillEl.textContent = getMiniPillLabel(platform);
+  }
 
   const triggerPwaInstall = async () => {
     if (!deferredPwaPrompt) return;
@@ -480,18 +499,23 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
     closeBtn.id = "btn-os-banner-close";
     closeBtn.type = "button";
     closeBtn.className = "os-banner-close";
-    closeBtn.title = "Сховати підказку";
-    closeBtn.setAttribute("aria-label", "Сховати підказку");
+    closeBtn.title = "Згорнути підказку в компактну кнопку";
+    closeBtn.setAttribute("aria-label", "Згорнути підказку");
     closeBtn.textContent = "✕";
     closeBtn.addEventListener("click", () => {
-      markBannerDismissed();
+      markBannerMinimizedForSession();
       bannerEl.classList.add("hidden");
+      if (!isStandalonePwa()) {
+        miniPillEl?.classList.remove("hidden");
+      }
       window.dispatchEvent(new Event("guppy-banner-layout"));
     });
     actionsWrap.appendChild(closeBtn);
 
     bannerEl.append(iconSpan, textWrap, actionsWrap);
   };
+
+  miniPillEl?.addEventListener("click", openModal);
 
   document.getElementById("btn-close-app-download")?.addEventListener("click", closeModal);
   modalEl.addEventListener("click", (ev) => {
@@ -514,17 +538,23 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
   window.addEventListener("appinstalled", () => {
     deferredPwaPrompt = null;
     bannerEl.classList.add("hidden");
+    miniPillEl?.classList.add("hidden");
     window.dispatchEvent(new Event("guppy-banner-layout"));
   });
 
   renderBanner();
-  if (!isStandalonePwa() && !isBannerDismissed()) {
-    window.setTimeout(() => {
-      if (!isStandalonePwa() && !isBannerDismissed()) {
-        bannerEl.classList.remove("hidden");
-        window.dispatchEvent(new Event("guppy-banner-layout"));
-      }
-    }, 1200);
+  if (!isStandalonePwa()) {
+    if (isBannerMinimizedForSession()) {
+      miniPillEl?.classList.remove("hidden");
+    } else {
+      window.setTimeout(() => {
+        if (!isStandalonePwa() && !isBannerMinimizedForSession()) {
+          miniPillEl?.classList.add("hidden");
+          bannerEl.classList.remove("hidden");
+          window.dispatchEvent(new Event("guppy-banner-layout"));
+        }
+      }, 700);
+    }
   }
 
   void resolveLatestReleaseAssets().then((latest) => {

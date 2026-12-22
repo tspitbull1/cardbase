@@ -1,4 +1,4 @@
-const CACHE_NAME = 'guppycard-pwa-v4';
+const CACHE_NAME = 'guppycard-pwa-v5';
 const IMG_CACHE_NAME = 'guppycard-images-v1';
 const MAX_IMG_CACHE_ENTRIES = 120;
 
