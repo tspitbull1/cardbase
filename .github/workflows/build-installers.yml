@@ -106,8 +106,29 @@ jobs:
           done
           ls -lh "$STAGE"
 
+      - name: Detect configured Windows code signing method
+        id: sign_cfg
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+        run: |
+          if [ -n "$WINDOWS_CERT_BASE64" ]; then
+            echo "use_pfx=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_pfx=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORGANIZATION_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ]; then
+            echo "use_signpath=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_signpath=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Optional Windows Authenticode signing via PFX/Certum secret
-        if: matrix.platform == 'windows-latest' && secrets.WINDOWS_CERT_BASE64 != ''
+        if: matrix.platform == 'windows-latest' && steps.sign_cfg.outputs.use_pfx == 'true'
         shell: pwsh
         env:
           WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
@@ -128,14 +149,14 @@ jobs:
 
       - name: Upload unsigned Windows installers for SignPath Foundation
         id: upload-unsigned-win
-        if: matrix.platform == 'windows-latest' && secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != ''
+        if: matrix.platform == 'windows-latest' && steps.sign_cfg.outputs.use_signpath == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: unsigned-windows-installers
           path: ${{ runner.temp }}/release-bundles/
 
       - name: Sign Windows installers via SignPath Foundation (free OSS)
-        if: matrix.platform == 'windows-latest' && secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != ''
+        if: matrix.platform == 'windows-latest' && steps.sign_cfg.outputs.use_signpath == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -148,7 +169,7 @@ jobs:
           output-artifact-directory: ${{ runner.temp }}/signed-windows
 
       - name: Publish SignPath-signed Windows installers to Release
-        if: matrix.platform == 'windows-latest' && secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != ''
+        if: matrix.platform == 'windows-latest' && steps.sign_cfg.outputs.use_signpath == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
