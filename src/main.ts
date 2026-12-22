@@ -177,18 +177,32 @@ async function initGuppyViewer() {
     const tBody = document.getElementById("trans-body");
     const panel = (tBody?.parentElement || document.getElementById("card-translation-overlay") || document.getElementById("info-panel")) as HTMLElement | null;
     if (!panel) return;
+    const viewportH = Math.round(window.visualViewport?.height || window.innerHeight);
+    const viewportW = Math.round(window.visualViewport?.width || window.innerWidth);
     const cardBottomY = cardRoot.y + (CARD_H * cardRoot.scale.y) / 2;
     const zoomPct = Number(localStorage.getItem("guppy_trans_zoom") || 100);
     const zScale = Math.max(0.25, zoomPct / 100);
 
     const baseWidth = Math.max(zoomPct < 100 ? 120 : 320, Math.round(CARD_W * cardRoot.scale.x));
     const autoWidth = Math.round(baseWidth * (1 + (zScale - 1) * 0.75));
-    const scaledWidth = Math.min(window.innerWidth - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
+    const scaledWidth = Math.min(viewportW - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
 
-    const maxTop = Math.max(84, window.innerHeight - 135);
-    const finalTop = Math.min(maxTop, Math.round(cardBottomY + 8));
-    const availBelow = Math.max(110, window.innerHeight - finalTop - 10);
-    const targetMaxH = manualOverlayH ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
+    const bannerEl = document.getElementById("os-install-banner");
+    const bannerVisible = Boolean(bannerEl && !bannerEl.classList.contains("hidden"));
+    const bannerClearance = bannerVisible ? Math.ceil(bannerEl!.getBoundingClientRect().height) + 18 : 12;
+
+    const isExpandedWeb = !isDesktopTauri && panel.classList.contains("is-expanded-locked");
+    const maxTop = Math.max(84, viewportH - bannerClearance - 135);
+    let finalTop = Math.min(maxTop, Math.round(cardBottomY + 8));
+
+    if (isExpandedWeb) {
+      // У режимі 🔒 Текст у веб/мобільному браузері даємо більше висоти для читання, не виходячи за межі екрана
+      const expandedTop = Math.max(78, Math.round(viewportH * 0.36));
+      finalTop = Math.min(finalTop, expandedTop);
+    }
+
+    const availBelow = Math.max(120, viewportH - finalTop - bannerClearance);
+    const targetMaxH = manualOverlayH && !isExpandedWeb ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
 
     panel.style.position = "fixed";
     panel.style.setProperty("top", `${finalTop}px`, "important");
@@ -198,15 +212,18 @@ async function initGuppyViewer() {
     panel.style.transform = "translateX(-50%)";
     panel.style.width = `${scaledWidth}px`;
     panel.style.setProperty("max-height", `${targetMaxH}px`, "important");
-    if (manualOverlayH) {
+    if (manualOverlayH && !isExpandedWeb) {
       panel.style.height = `${targetMaxH}px`;
     } else {
       panel.style.height = "auto";
     }
-    panel.style.paddingBottom = "12px";
+    panel.style.paddingBottom = "10px";
     panel.style.overflow = "hidden";
     panel.style.zIndex = "50";
   };
+
+  window.visualViewport?.addEventListener("resize", () => alignTranslationUnderCard());
+  window.addEventListener("guppy-banner-layout", () => alignTranslationUnderCard());
 
   // Ініціалізація ручок ручного розтягування нижньої плашки
   const initOverlayResizers = () => {
@@ -1358,7 +1375,7 @@ async function initGuppyViewer() {
   };
 
 
-  if (!(window as any).__transResizeObserver) {
+  if (isDesktopTauri && !(window as any).__transResizeObserver) {
     const ro = new ResizeObserver(() => {
       if (localStorage.getItem("guppy_text_mode") === "expanded" && typeof (window as any).__syncTextOverlayMode === "function") {
         (window as any).__syncTextOverlayMode();

@@ -306,6 +306,7 @@ body.toolbar-is-hidden #green-bar-toggle {
   box-shadow: 0 10px 35px rgba(0, 0, 0, 0.9);
   min-height: 70px;
   max-height: 240px;
+  touch-action: pan-y;
 }
 .translation-overlay.hidden { display: none !important; }
 
@@ -313,6 +314,7 @@ body.toolbar-is-hidden #green-bar-toggle {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
   margin-bottom: 5px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   padding-bottom: 3px;
@@ -331,13 +333,23 @@ body.toolbar-is-hidden #green-bar-toggle {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.75) transparent;
+  padding-right: 2px;
+  padding-bottom: 6px;
   font-size: 11px;
   line-height: 1.4;
   color: #e2e8f0;
 }
-.trans-body::-webkit-scrollbar { width: 4px; }
-.trans-body::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 4px; }
+.trans-body::-webkit-scrollbar { width: 5px; }
+.trans-body::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.8); border-radius: 4px; }
 
 .trans-attack {
   padding: 5px 7px;
@@ -777,9 +789,9 @@ body.toolbar-is-hidden #green-bar-toggle {
   background: rgba(239, 68, 68, 0.28);
 }
 
-/* Режим 🔒 Текст: повне розгортання без прокручування при будь-якому зумі */
-.translation-overlay.is-expanded-locked,
-.translation-overlay.is-expanded-locked[data-scaled="true"] {
+/* Режим 🔒 Текст: у десктопному Tauri вікно розтягується під увесь текст; у веб/мобільному — розгортається вище зі зручним прокручуванням */
+body.tauri-app .translation-overlay.is-expanded-locked,
+body.tauri-app .translation-overlay.is-expanded-locked[data-scaled="true"] {
   max-height: calc(100vh - 340px) !important;
   height: auto !important;
   min-height: fit-content !important;
@@ -788,12 +800,33 @@ body.toolbar-is-hidden #green-bar-toggle {
   flex-direction: column !important;
   padding-bottom: 10px !important;
 }
-.translation-overlay.is-expanded-locked .trans-body,
-.translation-overlay.is-expanded-locked[data-scaled="true"] .trans-body {
+body.tauri-app .translation-overlay.is-expanded-locked .trans-body,
+body.tauri-app .translation-overlay.is-expanded-locked[data-scaled="true"] .trans-body {
   max-height: none !important;
   height: auto !important;
   flex: 1 0 auto !important;
   overflow: visible !important;
+}
+
+body:not(.tauri-app) .translation-overlay.is-expanded-locked,
+body:not(.tauri-app) .translation-overlay.is-expanded-locked[data-scaled="true"] {
+  height: auto !important;
+  min-height: 70px !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  border-color: rgba(96, 165, 250, 0.85);
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(96, 165, 250, 0.25);
+}
+body:not(.tauri-app) .translation-overlay.is-expanded-locked .trans-body,
+body:not(.tauri-app) .translation-overlay.is-expanded-locked[data-scaled="true"] .trans-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 #btn-toggle-info.is-pinned {
   background: rgba(59, 130, 246, 0.35) !important;
