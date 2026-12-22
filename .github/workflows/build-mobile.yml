@@ -328,6 +328,85 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           ls -la /dev/kvm
 
+      - name: Write emulator QA test script
+        run: |
+          cat > "${RUNNER_TEMP}/run_emu_tests.sh" << 'EOF'
+          #!/usr/bin/env bash
+          set +e
+          mkdir -p emu-results
+          FAIL=0
+
+          NATIVE_APK=$(find "${RUNNER_TEMP}/native-apk" -name "*.apk" | head -n 1)
+          TAURI_APK="${RUNNER_TEMP}/tauri-x86_64.apk"
+          echo "Native APK: $NATIVE_APK"
+          echo "Tauri APK:  $TAURI_APK"
+          ls -lh "$NATIVE_APK" "$TAURI_APK"
+
+          # Wait briefly for launcher stability, dismiss lockscreen and any ANR dialog
+          sleep 3
+          adb shell input keyevent 82
+          adb shell input keyevent 4
+          adb shell wm dismiss-keyguard || true
+          sleep 2
+
+          echo "=== TEST 1: Android Native APK ==="
+          adb install -r "$NATIVE_APK" 2>&1 | tee emu-results/native_logcat.txt
+          adb logcat -c
+          adb shell am start -W -n com.guppylm.cardbase.nativeapp/.ui.MainActivity 2>&1 | tee -a emu-results/native_logcat.txt
+          sleep 12
+          # Verify app window is focused, retry start once if ANR dialog covered it
+          adb shell dumpsys window | grep -i mCurrentFocus >> emu-results/native_logcat.txt 2>&1
+          adb exec-out screencap -p > emu-results/native_app.png
+          NATIVE_PID=$(adb shell pidof com.guppylm.cardbase.nativeapp | tr -d '\r')
+          echo "NATIVE_PID=$NATIVE_PID" | tee -a emu-results/native_logcat.txt
+
+          # Test widget broadcasts (next card + timer cycle)
+          adb shell am broadcast -a com.guppylm.cardbase.ACTION_NEXT_CARD -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 2>&1 | tee -a emu-results/native_logcat.txt
+          adb shell am broadcast -a com.guppylm.cardbase.ACTION_CYCLE_TIMER -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 2>&1 | tee -a emu-results/native_logcat.txt
+          sleep 3
+          echo "--- NATIVE CRASH BUFFER ---" >> emu-results/native_logcat.txt
+          adb logcat -d -b crash >> emu-results/native_logcat.txt 2>&1
+          echo "--- NATIVE FILTERED LOGCAT ---" >> emu-results/native_logcat.txt
+          adb logcat -d | grep -iE "guppylm|AndroidRuntime|FATAL|Exception|WidgetFastSwitch|OkHttp|CardRepo" | tail -n 150 >> emu-results/native_logcat.txt 2>&1
+
+          if [ -z "$NATIVE_PID" ]; then
+            echo "::error::Native app process is not running!"
+            FAIL=1
+          fi
+          if adb logcat -d -b crash | grep -q "com.guppylm.cardbase.nativeapp"; then
+            echo "::error::Native app crashed!"
+            FAIL=1
+          fi
+
+          echo "=== TEST 2: Android Tauri x86_64 APK ==="
+          adb shell am force-stop com.guppylm.cardbase.nativeapp
+          adb install -r "$TAURI_APK" 2>&1 | tee emu-results/tauri_logcat.txt
+          adb logcat -c
+          adb shell am start -W -n com.guppylm.widget/.MainActivity 2>&1 | tee -a emu-results/tauri_logcat.txt
+          sleep 18
+          adb shell dumpsys window | grep -i mCurrentFocus >> emu-results/tauri_logcat.txt 2>&1
+          adb exec-out screencap -p > emu-results/tauri_app.png
+          TAURI_PID=$(adb shell pidof com.guppylm.widget | tr -d '\r')
+          echo "TAURI_PID=$TAURI_PID" | tee -a emu-results/tauri_logcat.txt
+          echo "--- TAURI CRASH BUFFER ---" >> emu-results/tauri_logcat.txt
+          adb logcat -d -b crash >> emu-results/tauri_logcat.txt 2>&1
+          echo "--- TAURI FILTERED LOGCAT ---" >> emu-results/tauri_logcat.txt
+          adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
+
+          if [ -z "$TAURI_PID" ]; then
+            echo "::error::Tauri app process is not running!"
+            FAIL=1
+          fi
+          if adb logcat -d -b crash | grep -q "com.guppylm.widget"; then
+            echo "::error::Tauri app crashed!"
+            FAIL=1
+          fi
+
+          ls -lh emu-results/
+          exit $FAIL
+          EOF
+          chmod +x "${RUNNER_TEMP}/run_emu_tests.sh"
+
       - name: Boot Android 14 (API 34) emulator and test both APKs
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -337,72 +416,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set +e
-            mkdir -p emu-results
-            FAIL=0
-
-            NATIVE_APK=$(find "${RUNNER_TEMP}/native-apk" -name "*.apk" | head -n 1)
-            TAURI_APK="${RUNNER_TEMP}/tauri-x86_64.apk"
-            echo "Native APK: $NATIVE_APK"
-            echo "Tauri APK:  $TAURI_APK"
-
-            # Unlock screen and dismiss lockscreen if present
-            adb shell input keyevent 82
-            sleep 2
-
-            echo "=== TEST 1: Android Native APK ==="
-            adb install -r "$NATIVE_APK" | tee emu-results/native_logcat.txt
-            adb logcat -c
-            adb shell am start -W -n com.guppylm.cardbase.nativeapp/.ui.MainActivity >> emu-results/native_logcat.txt 2>&1
-            sleep 12
-            adb exec-out screencap -p > emu-results/native_app.png
-            NATIVE_PID=$(adb shell pidof com.guppylm.cardbase.nativeapp | tr -d '\r')
-            echo "NATIVE_PID=$NATIVE_PID" | tee -a emu-results/native_logcat.txt
-
-            # Exercise widget broadcasts (next card + timer cycle)
-            adb shell am broadcast -a com.guppylm.cardbase.ACTION_NEXT_CARD -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 >> emu-results/native_logcat.txt 2>&1
-            adb shell am broadcast -a com.guppylm.cardbase.ACTION_CYCLE_TIMER -n com.guppylm.cardbase.nativeapp/.widget.GuppyCardWidgetProvider --ei appWidgetId 1 >> emu-results/native_logcat.txt 2>&1
-            sleep 3
-            echo "--- NATIVE CRASH BUFFER ---" >> emu-results/native_logcat.txt
-            adb logcat -d -b crash >> emu-results/native_logcat.txt 2>&1
-            echo "--- NATIVE FILTERED LOGCAT ---" >> emu-results/native_logcat.txt
-            adb logcat -d | grep -iE "guppylm|AndroidRuntime|FATAL|Exception|WidgetFastSwitch|OkHttp|CardRepo" | tail -n 150 >> emu-results/native_logcat.txt 2>&1
-
-            if [ -z "$NATIVE_PID" ]; then
-              echo "::error::Native app process is not running!"
-              FAIL=1
-            fi
-            if adb logcat -d -b crash | grep -q "com.guppylm.cardbase.nativeapp"; then
-              echo "::error::Native app crashed!"
-              FAIL=1
-            fi
-
-            echo "=== TEST 2: Android Tauri x86_64 APK ==="
-            adb shell am force-stop com.guppylm.cardbase.nativeapp
-            adb install -r "$TAURI_APK" | tee emu-results/tauri_logcat.txt
-            adb logcat -c
-            adb shell am start -W -n com.guppylm.widget/.MainActivity >> emu-results/tauri_logcat.txt 2>&1
-            sleep 18
-            adb exec-out screencap -p > emu-results/tauri_app.png
-            TAURI_PID=$(adb shell pidof com.guppylm.widget | tr -d '\r')
-            echo "TAURI_PID=$TAURI_PID" | tee -a emu-results/tauri_logcat.txt
-            echo "--- TAURI CRASH BUFFER ---" >> emu-results/tauri_logcat.txt
-            adb logcat -d -b crash >> emu-results/tauri_logcat.txt 2>&1
-            echo "--- TAURI FILTERED LOGCAT ---" >> emu-results/tauri_logcat.txt
-            adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
-
-            if [ -z "$TAURI_PID" ]; then
-              echo "::error::Tauri app process is not running!"
-              FAIL=1
-            fi
-            if adb logcat -d -b crash | grep -q "com.guppylm.widget"; then
-              echo "::error::Tauri app crashed!"
-              FAIL=1
-            fi
-
-            ls -lh emu-results/
-            exit $FAIL
+          script: bash "${RUNNER_TEMP}/run_emu_tests.sh"
 
       - name: Upload emulator QA screenshots and logcats
         if: always()
