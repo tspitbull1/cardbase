@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Як встановити Pokémon Картки UA (GuppyCard) на iPhone / iPad — Покрокова інструкція</title>
+    <meta name="description" content="Детальна покрокова інструкція встановлення GuppyCard на iPhone та iPad: швидкий спосіб через Safari за 10 секунд (PWA) або нативний .ipa-додаток із віджетами через Sideloadly / SideStore." />
+    <link rel="icon" type="image/png" href="./icon-512.png" />
+    <link rel="apple-touch-icon" href="./icon-512.png" />
+    <meta name="theme-color" content="#0b1120" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: max(16px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom)) 14px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at top, #132038 0%, #090d16 65%);
+        color: #e2e8f0;
+        line-height: 1.55;
+        min-height: 100dvh;
+      }
+      .wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .top-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 13px;
+        border-radius: 10px;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #e0f2fe;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .back-btn:hover {
+        border-color: #38bdf8;
+        color: #ffffff;
+      }
+      .hero {
+        background: rgba(15, 23, 42, 0.92);
+        border: 1.5px solid rgba(56, 189, 248, 0.5);
+        border-radius: 16px;
+        padding: 18px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+      }
+      h1 {
+        margin: 0 0 8px 0;
+        font-size: 21px;
+        line-height: 1.25;
+        color: #f8fafc;
+      }
+      .lead {
+        margin: 0 0 14px 0;
+        font-size: 13.5px;
+        color: #cbd5e1;
+      }
+      .quick-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(30, 41, 59, 0.9);
+        color: #f1f5f9;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn:hover {
+        border-color: #38bdf8;
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+        border-color: rgba(56, 189, 248, 0.8);
+        color: #ffffff;
+      }
+      .btn-green {
+        background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+        border-color: rgba(52, 211, 153, 0.75);
+        color: #ffffff;
+      }
+      .card {
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 15px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card.recommended {
+        border-color: rgba(52, 211, 153, 0.65);
+        box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2);
+      }
+      .card.native {
+        border-color: rgba(56, 189, 248, 0.55);
+      }
+      .card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      h2 {
+        margin: 0;
+        font-size: 16.5px;
+        color: #f8fafc;
+      }
+      .badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(52, 211, 153, 0.2);
+        border: 1px solid rgba(52, 211, 153, 0.6);
+        color: #6ee7b7;
+      }
+      .badge-blue {
+        background: rgba(56, 189, 248, 0.18);
+        border-color: rgba(56, 189, 248, 0.6);
+        color: #7dd3fc;
+      }
+      .badge-amber {
+        background: rgba(245, 158, 11, 0.18);
+        border-color: rgba(251, 191, 36, 0.55);
+        color: #fde68a;
+      }
+      ol.steps {
+        margin: 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        font-size: 13.5px;
+        color: #e2e8f0;
+      }
+      ol.steps li strong {
+        color: #ffffff;
+      }
+      .sub-title {
+        font-size: 13.5px;
+        font-weight: 700;
+        color: #7dd3fc;
+        margin: 6px 0 0 0;
+      }
+      .box {
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+      .box-info {
+        background: rgba(14, 116, 144, 0.2);
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        color: #e0f2fe;
+      }
+      .box-warn {
+        background: rgba(180, 83, 9, 0.2);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        color: #fef3c7;
+      }
+      .code-pill {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: rgba(30, 41, 59, 0.95);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        color: #7dd3fc;
+        word-break: break-all;
+      }
+      a.inline-link {
+        color: #38bdf8;
+        text-decoration: underline;
+      }
+      .compare {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+      .compare th,
+      .compare td {
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        padding: 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+      .compare th {
+        background: rgba(30, 41, 59, 0.75);
+        color: #7dd3fc;
+      }
+      footer {
+        text-align: center;
+        font-size: 12px;
+        color: #94a3b8;
+        padding-top: 6px;
+      }
+      footer a {
+        color: #38bdf8;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="top-nav">
+        <a class="back-btn" href="./">← Повернутися до карток</a>
+        <a class="back-btn" href="https://github.com/tspitbull1/cardbase/releases" target="_blank" rel="noopener noreferrer">📦 Усі релізи GitHub</a>
+      </div>
+
+      <section class="hero">
+        <h1>🍎 Як встановити Pokémon Картки UA на iPhone / iPad</h1>
+        <p class="lead">
+          Apple забороняє встановлювати файли <span class="code-pill">.ipa</span> напряму із Safari, тому для iPhone є
+          <strong>3 безкоштовних офіційних способи</strong>: найшвидший за 10 секунд без комп’ютера (<strong>PWA</strong>)
+          або повноцінний нативний додаток <strong>.ipa</strong> із віджетами робочого столу й екрана блокування.
+        </p>
+        <div class="quick-actions">
+          <a class="btn btn-green" href="#way-pwa">⚡ Спосіб 1: За 10 с без ПК (Safari)</a>
+          <a class="btn btn-primary" href="#way-sideloadly">🧩 Спосіб 2: Нативний .ipa (Sideloadly)</a>
+          <a class="btn" href="#way-sidestore">📲 Спосіб 3: SideStore (оновлення без ПК)</a>
+        </div>
+      </section>
+
+      <!-- Порівняння -->
+      <section class="card">
+        <h2>Який спосіб обрати?</h2>
+        <table class="compare">
+          <thead>
+            <tr>
+              <th>Спосіб</th>
+              <th>Що отримаєте</th>
+              <th>Чи потрібен ПК?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Safari PWA</strong><br><span class="badge">Найпростіше</span></td>
+              <td>Іконка на екрані, повноекранний 3D-перегляд, пошук 20 635+ карток, генератор колод, офлайн-режим, <strong>0 попереджень</strong></td>
+              <td><strong>Ні</strong> (10 секунд прямо на iPhone)</td>
+            </tr>
+            <tr>
+              <td><strong>2. Sideloadly (.ipa)</strong><br><span class="badge badge-blue">З віджетами</span></td>
+              <td>Нативний SwiftUI додаток + <strong>віджети на робочий стіл і екран блокування</strong> + офлайн SQLite + експорт шпалер / Shortcuts</td>
+              <td>Так, ПК Windows або Mac + кабель (автооновлення підпису по Wi-Fi)</td>
+            </tr>
+            <tr>
+              <td><strong>3. SideStore (.ipa)</strong><br><span class="badge badge-amber">Без ПК далі</span></td>
+              <td>Той самий нативний додаток із віджетами, але 7-денний підпис оновлюється <strong>прямо на iPhone</strong> без ПК</td>
+              <td>Лише 1 раз для першого налаштування SideStore</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- СПОСІБ 1: PWA -->
+      <section class="card recommended" id="way-pwa">
+        <div class="card-header">
+          <h2>⚡ Спосіб 1: Встановити за 10 секунд прямо з Safari (без ПК і без .ipa)</h2>
+          <span class="badge">Рекомендовано для швидкого старту</span>
+        </div>
+        <div class="box box-info">
+          💡 Цей спосіб працює на будь-якому iPhone та iPad без кабелів, без Apple ID-підпису і без обмеження в 7 днів.
+        </div>
+        <ol class="steps">
+          <li>Відкрийте сайт <a class="inline-link" href="https://tspitbull1.github.io/cardbase/">https://tspitbull1.github.io/cardbase/</a> саме у браузері <strong>Safari</strong> (якщо відкрили з Telegram/Instagram — натисніть значок компаса Safari внизу справа).</li>
+          <li>У нижній панелі Safari по центру натисніть кнопку <strong>«Поділитися»</strong> (квадрат зі стрілкою вгору <strong>⬆️</strong>).</li>
+          <li>У меню, що відкриється, прогорніть список трохи вниз і натисніть <strong>«На екран «Додому»»</strong> (<em>Add to Home Screen</em>).</li>
+          <li>У правому верхньому куті натисніть <strong>«Додати»</strong> (<em>Add</em>).</li>
+          <li>На робочому столі iPhone з’явиться іконка <strong>Pokémon Картки</strong>. Відкривайте її з екрана «Додому» — застосунок працюватиме на весь екран без панелей Safari, із локальним кешем і автооновленнями!</li>
+        </ol>
+      </section>
+
+      <!-- СПОСІБ 2: SIDELOADLY -->
+      <section class="card native" id="way-sideloadly">
+        <div class="card-header">
+          <h2>🧩 Спосіб 2: Нативний додаток із віджетами через Sideloadly (Windows / Mac)</h2>
+          <span class="badge badge-blue">Віджети Home + Lock Screen</span>
+        </div>
+
+        <p class="sub-title">Крок 1. Що скачати на комп’ютер (Windows або Mac)</p>
+        <div class="quick-actions">
+          <a class="btn btn-primary" id="btn-direct-ipa" href="https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa" target="_blank" rel="noopener noreferrer">⬇️ Скачати GuppyCard-iOS-v0.1.0-unsigned.ipa</a>
+          <a class="btn" href="https://sideloadly.io/" target="_blank" rel="noopener noreferrer">🌐 Скачати Sideloadly (sideloadly.io)</a>
+        </div>
+        <ol class="steps">
+          <li>На комп’ютері натисніть кнопку вище й збережіть файл <span class="code-pill">GuppyCard-iOS-v0.1.0-unsigned.ipa</span> (наприклад, на <strong>Робочий стіл</strong> або в папку <strong>Завантаження / Downloads</strong>).</li>
+          <li>Скачайте й встановіть безкоштовну програму <strong>Sideloadly</strong> з <a class="inline-link" href="https://sideloadly.io/" target="_blank" rel="noopener noreferrer">sideloadly.io</a> (версія <em>Windows 64-bit</em> або <em>macOS</em>).</li>
+          <li><em>Тільки для Windows:</em> якщо у вас ще не стоять <strong>iTunes</strong> та <strong>iCloud</strong>, скачайте їх за прямими посиланнями Apple прямо на сторінці Sideloadly (важливо: <strong>НЕ з Microsoft Store</strong>, а саме веб-інсталятори Apple!).</li>
+        </ol>
+
+        <p class="sub-title">Крок 2. Який файл куди перетягнути та що натиснути</p>
+        <ol class="steps">
+          <li>Підключіть iPhone кабелем до комп’ютера. Якщо на екрані iPhone з’явиться запит <strong>«Довіряти цьому комп’ютеру?»</strong> — натисніть <strong>«Довіряти»</strong> і введіть код-пароль iPhone.</li>
+          <li>Запустіть програму <strong>Sideloadly</strong> на комп’ютері.</li>
+          <li>Переконайтеся, що в полі <strong>iDevice</strong> відображається ваш iPhone.</li>
+          <li>Перетягніть мишкою скачаний файл <span class="code-pill">GuppyCard-iOS-v0.1.0-unsigned.ipa</span> прямо на велику іконку <strong>«IPA»</strong> зліва (або клікніть по ній і виберіть файл вручну).</li>
+          <li>У полі <strong>Apple Account / Apple ID</strong> введіть e-mail свого Apple ID (він потрібен Apple лише для створення вашого особистого безкоштовного сертифіката підпису).</li>
+          <li>Натисніть синю кнопку <strong>«Start»</strong>. Якщо запитає пароль Apple ID та 6-значний код підтвердження (прийде на ваш iPhone) — введіть їх.</li>
+          <li>Зачекайте 30–60 секунд, поки внизу з’явиться напис <strong>«Done.»</strong> — на робочому столі iPhone з’явиться іконка <strong>GuppyCard</strong>!</li>
+        </ol>
+
+        <p class="sub-title">Крок 3. Перший запуск на iPhone (2 обов’язкові налаштування Apple)</p>
+        <div class="box box-warn">
+          ⚠️ Якщо при першому натисканні на іконку GuppyCard iPhone покаже <em>«Ненадійний розробник»</em> або <em>«Потрібен режим розробника»</em> — це стандартний захист Apple для програм поза App Store. Увімкніть ці 2 пункти один раз:
+        </div>
+        <ol class="steps">
+          <li><strong>Довірити вашому підпису:</strong> на iPhone відкрийте <strong>Налаштування → Основні → VPN і керування пристроєм</strong> (<em>Settings → General → VPN &amp; Device Management</em>) → натисніть на свій e-mail Apple ID → натисніть <strong>«Довіряти …»</strong> → підтвердіть <strong>«Довіряти»</strong>.</li>
+          <li><strong>Увімкнути Режим розробника (для iOS 16+):</strong> відкрийте <strong>Налаштування → Приватність і безпека</strong> (<em>Privacy &amp; Security</em>) → прогорніть у самий низ → <strong>Режим розробника</strong> (<em>Developer Mode</em>) → увімкніть перемикач → iPhone перезавантажиться → після ввімкнення натисніть <strong>«Увімкнути»</strong> і введіть код-пароль.</li>
+          <li>Тепер відкрийте <strong>GuppyCard</strong> на iPhone! За бажанням натисніть у додатку <strong>«⬇️ Скачати SQLite (7.8 МБ)»</strong>, щоб база з 20 635 карток працювала 100% офлайн.</li>
+        </ol>
+
+        <p class="sub-title">Крок 4. Як додати віджет на робочий стіл та екран блокування</p>
+        <ol class="steps">
+          <li>На робочому столі iPhone <strong>затисніть пальцем порожнє місце</strong>, поки іконки не почнуть тремтіти.</li>
+          <li>Натисніть <strong>«+»</strong> (або <em>Змінити → Додати віджет</em>) у верхньому лівому куті.</li>
+          <li>У пошуку введіть <strong>GuppyCard</strong> і виберіть розмір віджета (малий 2×2, середній 4×2 або великий 4×4).</li>
+          <li>Так само на екрані блокування: затисніть екран блокування → <strong>Налаштувати</strong> → <strong>Екран блокування</strong> → натисніть область віджетів під годинником → додайте <strong>GuppyCard</strong>.</li>
+        </ol>
+
+        <div class="box box-info">
+          🔄 <strong>Про 7-денне оновлення підпису:</strong> безкоштовний Apple ID видає підпис на 7 днів. У Sideloadly залиште увімкненою опцію <strong>Wi-Fi Refresh</strong> — тоді щоразу, коли iPhone і ПК в одній Wi-Fi мережі, Sideloadly сам автоматично подовжуватиме підпис без кабелю!
+        </div>
+      </section>
+
+      <!-- СПОСІБ 3: SIDESTORE -->
+      <section class="card" id="way-sidestore">
+        <div class="card-header">
+          <h2>📲 Спосіб 3: SideStore (якщо хочете оновлювати .ipa прямо на iPhone без ПК)</h2>
+          <span class="badge badge-amber">Для просунутих</span>
+        </div>
+        <ol class="steps">
+          <li>Один раз встановіть <strong>SideStore</strong> на iPhone за офіційним гайдом: <a class="inline-link" href="https://sidestore.io/" target="_blank" rel="noopener noreferrer">sidestore.io</a>.</li>
+          <li>Прямо на iPhone у Safari скачайте файл <a class="inline-link" id="btn-sidestore-ipa" href="https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa" target="_blank" rel="noopener noreferrer"><span class="code-pill">GuppyCard-iOS-v0.1.0-unsigned.ipa</span></a> — Safari автоматично збереже його в додатку <strong>«Файли» → «iCloud Drive / На моєму iPhone» → «Завантаження» (Downloads)</strong>.</li>
+          <li>Увімкніть WireGuard VPN (налаштований для SideStore), відкрийте додаток <strong>SideStore</strong> → вкладка <strong>My Apps</strong> → натисніть <strong>«+»</strong> у верхньому лівому куті.</li>
+          <li>У вікні «Файли» перейдіть у папку <strong>Завантаження (Downloads)</strong> і виберіть <span class="code-pill">GuppyCard-iOS-v0.1.0-unsigned.ipa</span>.</li>
+          <li>SideStore сам підпише і встановить <strong>GuppyCard</strong> на iPhone (і далі зможете оновлювати 7-денний підпис в 1 клік прямо з телефону без комп’ютера!).</li>
+        </ol>
+      </section>
+
+      <!-- БОНУС: ШПАЛЕРИ -->
+      <section class="card" id="wallpapers-ios">
+        <div class="card-header">
+          <h2>🖼️ Бонус: Як налаштувати автозміну шпалер на iPhone</h2>
+          <span class="badge badge-blue">Lock + Home Screen</span>
+        </div>
+        <ol class="steps">
+          <li><strong>Варіант А (найпростіший — Перемішування фото):</strong> у нативному додатку GuppyCard оберіть стихію/фільтр → натисніть <strong>«📸 Зберегти 10 карток за фільтром у Фото»</strong> → на екрані блокування iPhone затисніть екран → <strong>«+»</strong> → <strong>Перемішування фото</strong> → оберіть збережені картки → інтервал (<em>При натисканні / При блокуванні / Щогодини</em>).</li>
+          <li><strong>Варіант Б (Швидкі команди / Shortcuts):</strong> відкрийте стандартний додаток Apple <strong>«Команди» (Shortcuts)</strong> → вкладка <strong>Автоматизація → «+» → Час доби</strong> → додайте дію <strong>«Отримати наступну картку GuppyCard для шпалер»</strong> → додайте дію <strong>«Змінити шпалери»</strong>.</li>
+        </ol>
+      </section>
+
+      <footer>
+        GuppyCard Widget (cardbase) • Відкритий код MIT • HTTPS/TLS • 0 трекерів<br />
+        <a href="./">Веб-каталог</a> •
+        <a href="./privacy.html">Політика конфіденційності</a> •
+        <a href="https://github.com/tspitbull1/cardbase/blob/main/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener noreferrer">Code signing policy</a>
+      </footer>
+    </div>
+
+    <script>
+      // Автоматично підтягує найсвіжіший .ipa з GitHub Releases (із миттєвим fallback на v0.1.0)
+      (async () => {
+        try {
+          const resp = await fetch("https://api.github.com/repos/tspitbull1/cardbase/releases?per_page=1", {
+            headers: { Accept: "application/vnd.github+json" },
+          });
+          if (!resp.ok) return;
+          const list = await resp.json();
+          const rel = Array.isArray(list) ? list[0] : null;
+          const ipa = rel?.assets?.find(
+            (a) =>
+              typeof a?.name === "string" &&
+              a.name.toLowerCase().endsWith(".ipa") &&
+              typeof a?.browser_download_url === "string" &&
+              a.browser_download_url.startsWith("https://github.com/tspitbull1/cardbase/releases/")
+          );
+          if (!ipa) return;
+          const b1 = document.getElementById("btn-direct-ipa");
+          const b2 = document.getElementById("btn-sidestore-ipa");
+          if (b1) {
+            b1.href = ipa.browser_download_url;
+            b1.textContent = `⬇️ Скачати ${ipa.name}`;
+          }
+          if (b2) {
+            b2.href = ipa.browser_download_url;
+            b2.innerHTML = `<span class="code-pill">${ipa.name}</span>`;
+          }
+        } catch {}
+      })();
+    </script>
+  </body>
+</html>

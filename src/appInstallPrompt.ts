@@ -24,7 +24,6 @@ const FALLBACK_BASE = `https://github.com/${REPO_SLUG}/releases/download/${FALLB
 const DISMISS_SESSION_KEY = "guppy_install_banner_minimized_session_v2";
 const LEGACY_DISMISS_KEY = "guppy_install_banner_dismissed_at_v1";
 const RELEASE_CACHE_KEY = "guppy_latest_release_assets_v1";
-const MOBILE_GUIDE_URL = `https://github.com/${REPO_SLUG}/blob/main/docs/MOBILE_SIGNING_AND_INSTALL.md`;
 
 const DEFAULT_ASSETS: ReleaseAssets = {
   tag: FALLBACK_TAG,
@@ -270,9 +269,19 @@ interface PlatformCardItem {
   desc: string;
   links: Array<{ label: string; href: string; primary?: boolean }>;
   note?: string;
+  quickStepsHtml?: string;
+}
+
+function getIphoneGuideUrl(): string {
+  try {
+    return new URL("iphone-install.html", document.baseURI).href;
+  } catch {
+    return "https://tspitbull1.github.io/cardbase/iphone-install.html";
+  }
 }
 
 function buildPlatformCards(assets: ReleaseAssets): PlatformCardItem[] {
+  const iphoneGuideUrl = getIphoneGuideUrl();
   return [
     {
       id: "windows",
@@ -309,12 +318,32 @@ function buildPlatformCards(assets: ReleaseAssets): PlatformCardItem[] {
       id: "ios",
       icon: "🍎",
       name: "iPhone / iPad (iOS 16+)",
-      desc: "Найшвидший спосіб у Safari: натисніть «Поділитися» (⬆️) → «На екран «Додому»». Для віджетів WidgetKit — нативний .ipa через AltStore / SideStore.",
+      desc: "Спосіб 1 (10 с, без ПК): у Safari натисніть «Поділитися» (⬆️) → «На екран «Додому»». Спосіб 2 (із віджетами): встановіть .ipa через Sideloadly або SideStore.",
       links: [
-        { label: "⬇️ Нативний .ipa (AltStore / SideStore)", href: assets.iosIpa, primary: true },
-        { label: "📖 Інструкція iPhone", href: MOBILE_GUIDE_URL },
+        { label: "📖 Покрокова інструкція для iPhone", href: iphoneGuideUrl, primary: true },
+        { label: "⬇️ Скачати .ipa (Sideloadly / SideStore)", href: assets.iosIpa },
       ],
-      note: "Safari на iOS не дозволяє ставити .ipa напряму — використовуйте «На екран «Додому»» або AltStore/SideStore.",
+      note: "Safari на iOS не дозволяє ставити .ipa напряму — відкрийте покрокову інструкцію вище або розгорніть швидку шпаргалку нижче.",
+      quickStepsHtml: `
+        <details class="dl-ios-quick-guide">
+          <summary>📋 Швидка покрокова шпаргалка (що куди і що натискати)</summary>
+          <div class="dl-ios-quick-body">
+            <div><strong>⚡ Без ПК (Safari, 10 секунд):</strong></div>
+            <ol>
+              <li>Відкрийте сайт у <b>Safari</b> → натисніть унизу <b>«Поділитися» (⬆️)</b>.</li>
+              <li>Оберіть <b>«На екран «Додому»»</b> → <b>«Додати»</b>.</li>
+            </ol>
+            <div style="margin-top:6px;"><strong>🧩 Нативний .ipa з віджетами (через Sideloadly):</strong></div>
+            <ol>
+              <li>На ПК скачайте <b>GuppyCard-iOS-v0.1.0-unsigned.ipa</b> та <b>Sideloadly</b> (sideloadly.io).</li>
+              <li>Підключіть iPhone кабелем → перетягніть <b>.ipa</b> у вікно <b>IPA</b> в Sideloadly → введіть Apple ID → <b>Start</b>.</li>
+              <li>На iPhone: <b>Налаштування → Основні → VPN і керування пристроєм</b> → <b>Довіряти</b> своєму Apple ID.</li>
+              <li>На iPhone (iOS 16+): <b>Налаштування → Приватність і безпека → Режим розробника</b> → <b>Увімкнути</b>.</li>
+            </ol>
+            <div style="margin-top:6px;"><strong>📲 Через SideStore (без ПК після налаштування):</strong> збережіть <b>.ipa</b> у <b>Файли → Завантаження</b> → відкрийте <b>SideStore → My Apps → «+»</b> → виберіть файл.</div>
+          </div>
+        </details>
+      `,
     },
   ];
 }
@@ -416,6 +445,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
 
       const badgeHtml = isCurrent ? `<span class="dl-detected-badge">Ваша система</span>` : "";
       const noteHtml = item.note ? `<div class="dl-card-note">💡 ${item.note}</div>` : "";
+      const quickStepsHtml = item.quickStepsHtml || "";
       const linksHtml = item.links
         .map(
           (lnk) =>
@@ -433,6 +463,7 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
         </div>
         ${noteHtml}
         <div class="dl-card-actions">${linksHtml}</div>
+        ${quickStepsHtml}
       `;
       modalBodyEl.appendChild(card);
     }
@@ -484,7 +515,18 @@ export function initOsAppInstallPrompt(isTauriEnv: boolean): void {
       actionsWrap.appendChild(primaryBtn);
     }
 
-    if (!cfg.opensModal) {
+    if (platform === "ios") {
+      const guideLink = document.createElement("a");
+      guideLink.id = "btn-os-ios-guide";
+      guideLink.className = "os-banner-secondary";
+      guideLink.href = getIphoneGuideUrl();
+      guideLink.target = "_blank";
+      guideLink.rel = "noopener noreferrer";
+      guideLink.textContent = "📖 Інструкція";
+      guideLink.style.textDecoration = "none";
+      guideLink.title = "Покрокова інструкція встановлення на iPhone";
+      actionsWrap.appendChild(guideLink);
+    } else if (!cfg.opensModal) {
       const allBtn = document.createElement("button");
       allBtn.id = "btn-os-all-platforms";
       allBtn.type = "button";
