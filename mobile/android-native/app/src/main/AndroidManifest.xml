@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.software.live_wallpaper"
@@ -44,12 +47,22 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.guppylm.cardbase.ACTION_NEXT_CARD" />
                 <action android:name="com.guppylm.cardbase.ACTION_TOGGLE_FAV" />
+                <action android:name="com.guppylm.cardbase.ACTION_CYCLE_TIMER" />
                 <action android:name="com.guppylm.cardbase.ACTION_REFRESH_ALL" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/guppy_widget_info" />
         </receiver>
+
+        <service
+            android:name=".widget.WidgetFastSwitchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="live_widget_card_slideshow" />
+        </service>
 
         <service
             android:name=".wallpaper.GuppyLiveWallpaperService"

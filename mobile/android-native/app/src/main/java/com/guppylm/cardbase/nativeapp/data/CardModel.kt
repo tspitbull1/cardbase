@@ -1,5 +1,8 @@
 package com.guppylm.cardbase.nativeapp.data
 
+import android.appwidget.AppWidgetManager
+import android.os.Bundle
+
 enum class DataMode {
     ONLINE,
     OFFLINE_SQLITE
@@ -8,7 +11,63 @@ enum class DataMode {
 enum class WidgetSizeTier {
     COMPACT_1X1,
     MEDIUM_CARD,
-    EXPANDED_FULL
+    EXPANDED_PORTRAIT,
+    EXPANDED_LANDSCAPE
+}
+
+object GuppyConstants {
+    val ELEMENTS: List<Pair<String, String>> = listOf(
+        "Всі стихії" to "",
+        "🔥 Вогонь" to "Вогонь",
+        "💧 Вода" to "Вода",
+        "🌿 Трава" to "Трава",
+        "⚡ Електрика" to "Електрика",
+        "🔮 Психіка" to "Психіка",
+        "🥊 Бій" to "Бій",
+        "🌑 Темрява" to "Темрява",
+        "⚙️ Метал" to "Метал",
+        "🐉 Дракон" to "Дракон",
+        "🧚 Фея" to "Фея",
+        "⭐ Безбарвний" to "Безбарвний"
+    )
+
+    val SUPERTYPES: List<Pair<String, String>> = listOf(
+        "Усі типи карток" to "",
+        "Покемон" to "Покемон",
+        "Тренер" to "Тренер",
+        "Енергія" to "Енергія"
+    )
+
+    val INTERVALS: List<Pair<String, Int>> = listOf(
+        "Вручну / при розблокуванні" to 0,
+        "⚡ 1 сек (слайдшоу)" to 1,
+        "⚡ 2 сек (слайдшоу)" to 2,
+        "⚡ 5 сек (слайдшоу)" to 5,
+        "⚡ 10 сек (слайдшоу)" to 10,
+        "⏱️ 30 сек" to 30,
+        "⏱️ 1 хв" to 60,
+        "⏱️ 5 хв" to 300,
+        "🔋 15 хв (економний)" to 900,
+        "🔋 1 год (економний)" to 3600
+    )
+
+    val QUICK_CYCLE_INTERVALS: List<Int> = listOf(0, 1, 2, 5, 10, 900)
+
+    fun nextQuickInterval(currentSec: Int): Int {
+        val idx = QUICK_CYCLE_INTERVALS.indexOf(currentSec)
+        return if (idx >= 0) {
+            QUICK_CYCLE_INTERVALS[(idx + 1) % QUICK_CYCLE_INTERVALS.size]
+        } else {
+            QUICK_CYCLE_INTERVALS[1] // 1s
+        }
+    }
+
+    fun formatIntervalShort(sec: Int): String = when {
+        sec <= 0 -> "⏱️"
+        sec < 60 -> "⏱️${sec}с"
+        sec < 3600 -> "⏱️${sec / 60}хв"
+        else -> "⏱️${sec / 3600}г"
+    }
 }
 
 data class CardRecord(
@@ -55,26 +114,44 @@ data class FilterConfig(
     val rarity: String = "",
     val searchQuery: String = "",
     val onlyFavorites: Boolean = false,
-    val switchIntervalSec: Int = 900, // 0 = on screen unlock only, else seconds (10..3600)
+    val switchIntervalSec: Int = 900, // 0 = on screen unlock only, else seconds (1..3600)
     val showOverlay: Boolean = true,
     val syncWallpaperWithWidget: Boolean = true
 )
 
 object WidgetLayoutCalculator {
-    fun resolveTier(minWidthDp: Int, minHeightDp: Int): WidgetSizeTier {
+    fun resolveWidgetDp(options: Bundle, isLandscape: Boolean): Pair<Int, Int> {
+        val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+        val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+        return if (!isLandscape) {
+            val w = if (minW > 0) minW else 160
+            val h = if (maxH > 0) maxH else if (minH > 0) minH else 200
+            w to h
+        } else {
+            val w = if (maxW > 0) maxW else if (minW > 0) minW else 240
+            val h = if (minH > 0) minH else 160
+            w to h
+        }
+    }
+
+    fun resolveTier(widthDp: Int, heightDp: Int): WidgetSizeTier {
         return when {
-            minWidthDp < 110 || minHeightDp < 95 -> WidgetSizeTier.COMPACT_1X1
-            minWidthDp >= 220 && minHeightDp >= 120 -> WidgetSizeTier.EXPANDED_FULL
-            minHeightDp >= 280 -> WidgetSizeTier.EXPANDED_FULL
+            widthDp < 120 || heightDp < 120 -> WidgetSizeTier.COMPACT_1X1
+            (widthDp >= 220 || heightDp >= 290) && widthDp > (heightDp * 1.12f) && heightDp < 280 ->
+                WidgetSizeTier.EXPANDED_LANDSCAPE
+            widthDp >= 220 || heightDp >= 290 -> WidgetSizeTier.EXPANDED_PORTRAIT
             else -> WidgetSizeTier.MEDIUM_CARD
         }
     }
 
     fun targetBitmapPixels(tier: WidgetSizeTier): Pair<Int, Int> {
         return when (tier) {
-            WidgetSizeTier.COMPACT_1X1 -> 220 to 308
-            WidgetSizeTier.MEDIUM_CARD -> 420 to 588
-            WidgetSizeTier.EXPANDED_FULL -> 640 to 896
+            WidgetSizeTier.COMPACT_1X1 -> 360 to 504
+            WidgetSizeTier.MEDIUM_CARD -> 520 to 728
+            WidgetSizeTier.EXPANDED_PORTRAIT -> 740 to 1036
+            WidgetSizeTier.EXPANDED_LANDSCAPE -> 560 to 784
         }
     }
 }

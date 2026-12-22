@@ -19,6 +19,10 @@ body:not(.tauri-app) .resize-handle {
   display: none !important;
 }
 
+body.mobile-tauri .hud-shell {
+  top: max(10px, env(safe-area-inset-top));
+}
+
 /* Краї зміни розміру вікна (лише Tauri) */
 .resize-handle { position: fixed; z-index: 999999; }
 .resize-handle.top { top: 0; left: 16px; right: 16px; height: 12px; cursor: n-resize; }

@@ -51,6 +51,12 @@ class GuppyLiveWallpaperService : WallpaperService() {
         private var currentBitmap: Bitmap? = null
         @Volatile
         private var prevBitmap: Bitmap? = null
+        @Volatile
+        private var prefetchedCard: CardRecord? = null
+        @Volatile
+        private var prefetchedBitmap: Bitmap? = null
+        @Volatile
+        private var isPrefetching = false
 
         private var transitionProgress = 1f
         private var lastSwitchTimeMs = 0L
@@ -83,11 +89,28 @@ class GuppyLiveWallpaperService : WallpaperService() {
                 val intervalMs = if (filter.switchIntervalSec > 0) filter.switchIntervalSec * 1000L else Long.MAX_VALUE
 
                 if ((currentBitmap == null || (now - lastSwitchTimeMs) >= intervalMs) && !isLoadingNext) {
-                    loadNextCardAsync()
+                    val readyCard = prefetchedCard
+                    val readyBmp = prefetchedBitmap
+                    if (currentBitmap != null && readyCard != null && readyBmp != null && !readyBmp.isRecycled) {
+                        prevBitmap = currentBitmap
+                        currentBitmap = readyBmp
+                        currentCard = readyCard
+                        prefetchedCard = null
+                        prefetchedBitmap = null
+                        repo.prefs.setLastSharedCardId(readyCard.id)
+                        transitionProgress = 0f
+                        lastSwitchTimeMs = now
+                        prefetchNextCardAsync()
+                    } else {
+                        loadNextCardAsync()
+                    }
+                } else if (prefetchedBitmap == null && !isPrefetching && !isLoadingNext && currentBitmap != null) {
+                    prefetchNextCardAsync()
                 }
 
                 if (transitionProgress < 1f) {
-                    transitionProgress = (transitionProgress + 0.055f).coerceAtMost(1f)
+                    val step = if (filter.switchIntervalSec in 1..3) 0.095f else 0.055f
+                    transitionProgress = (transitionProgress + step).coerceAtMost(1f)
                 }
                 animTickMs = now
                 drawFrame()
@@ -136,7 +159,30 @@ class GuppyLiveWallpaperService : WallpaperService() {
             engineScope.cancel()
             currentBitmap = null
             prevBitmap = null
+            prefetchedBitmap = null
+            prefetchedCard = null
             super.onDestroy()
+        }
+
+        private fun prefetchNextCardAsync() {
+            if (isPrefetching) return
+            isPrefetching = true
+            engineScope.launch {
+                try {
+                    val filter = repo.prefs.getFilter(null)
+                    val nextCard = repo.getRandomCard(filter, currentCard?.id) ?: return@launch
+                    val reqW = (surfaceW * 0.78f).toInt().coerceIn(360, 740)
+                    val reqH = (reqW * 1.4f).toInt()
+                    val bmp = imageCache.loadDownsampledBitmap(nextCard.id, reqW, reqH, preferHiRes = true)
+                    if (bmp != null) {
+                        prefetchedCard = nextCard
+                        prefetchedBitmap = bmp
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    isPrefetching = false
+                }
+            }
         }
 
         private fun loadNextCardAsync() {
@@ -163,6 +209,7 @@ class GuppyLiveWallpaperService : WallpaperService() {
                             repo.prefs.setLastSharedCardId(nextCard.id)
                             transitionProgress = 0f
                             lastSwitchTimeMs = System.currentTimeMillis()
+                            prefetchNextCardAsync()
                         }
                     }
                 } catch (_: Exception) {
@@ -177,12 +224,13 @@ class GuppyLiveWallpaperService : WallpaperService() {
             "Вогонь" -> 0xFFEF4444.toInt()
             "Вода" -> 0xFF38BDF8.toInt()
             "Трава" -> 0xFF22C55E.toInt()
-            "Блискавка" -> 0xFFFACC15.toInt()
-            "Психо" -> 0xFFC084FC.toInt()
-            "Боротьба" -> 0xFFF97316.toInt()
+            "Електрика", "Блискавка" -> 0xFFFACC15.toInt()
+            "Психіка", "Психо" -> 0xFFC084FC.toInt()
+            "Бій", "Боротьба" -> 0xFFF97316.toInt()
             "Темрява" -> 0xFF6366F1.toInt()
             "Метал" -> 0xFF94A3B8.toInt()
             "Дракон" -> 0xFFF59E0B.toInt()
+            "Фея" -> 0xFFF472B6.toInt()
             else -> 0xFF38BDF8.toInt()
         }
 

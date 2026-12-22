@@ -13,6 +13,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.guppylm.cardbase.nativeapp.data.FilterConfig
+import com.guppylm.cardbase.nativeapp.data.GuppyConstants
 import com.guppylm.cardbase.nativeapp.data.PrefsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,34 +23,9 @@ class WidgetConfigActivity : AppCompatActivity() {
 
     private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
-    private val elements = listOf(
-        "Всі стихії" to "",
-        "🔥 Вогонь" to "Вогонь",
-        "💧 Вода" to "Вода",
-        "🌿 Трава" to "Трава",
-        "⚡ Блискавка" to "Блискавка",
-        "🔮 Психо" to "Психо",
-        "🥊 Боротьба" to "Боротьба",
-        "🌑 Темрява" to "Темрява",
-        "⚙️ Метал" to "Метал",
-        "🐉 Дракон" to "Дракон",
-        "⭐ Безбарвний" to "Безбарвний"
-    )
-
-    private val supertypes = listOf(
-        "Усі типи карток" to "",
-        "Покемон" to "Покемон",
-        "Тренер" to "Тренер",
-        "Енергія" to "Енергія"
-    )
-
-    private val intervals = listOf(
-        "Лише вручну / при розблокуванні" to 0,
-        "Кожні 15 хв" to 900,
-        "Кожні 30 хв" to 1800,
-        "Кожну годину" to 3600,
-        "Кожні 3 години" to 10800
-    )
+    private val elements get() = GuppyConstants.ELEMENTS
+    private val supertypes get() = GuppyConstants.SUPERTYPES
+    private val intervals get() = GuppyConstants.INTERVALS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +91,8 @@ class WidgetConfigActivity : AppCompatActivity() {
         })
         val spInterval = Spinner(this).apply {
             adapter = ArrayAdapter(this@WidgetConfigActivity, android.R.layout.simple_spinner_dropdown_item, intervals.map { it.first })
-            setSelection(intervals.indexOfFirst { it.second == existing.switchIntervalSec }.coerceAtLeast(1))
+            val idx = intervals.indexOfFirst { it.second == existing.switchIntervalSec }
+            setSelection(if (idx >= 0) idx else 0)
         }
         root.addView(spInterval)
 
@@ -144,6 +121,8 @@ class WidgetConfigActivity : AppCompatActivity() {
                     syncWallpaperWithWidget = existing.syncWallpaperWithWidget
                 )
                 prefs.saveFilter(cfg, appWidgetId)
+                // Запуск ForegroundService/WorkManager прямо з відкритого Activity (дозволено на Android 12+)
+                WidgetRotationWorker.schedule(this@WidgetConfigActivity, cfg.switchIntervalSec)
 
                 val manager = AppWidgetManager.getInstance(this@WidgetConfigActivity)
                 CoroutineScope(Dispatchers.IO).launch {

@@ -11,7 +11,8 @@
         "resizable": true,
         "transparent": false,
         "decorations": true,
-        "alwaysOnTop": false
+        "alwaysOnTop": false,
+        "useHttpsScheme": true
       }
     ]
   }

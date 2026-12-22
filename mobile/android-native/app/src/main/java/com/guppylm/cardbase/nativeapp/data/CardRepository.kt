@@ -2,11 +2,15 @@ package com.guppylm.cardbase.nativeapp.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONArray
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
@@ -297,40 +301,137 @@ class CardRepository(private val context: Context) {
         if (!forceRefresh) {
             cachedOnlineCards?.let { if (it.isNotEmpty()) return it }
         }
-        if (forceRefresh || !onlineCacheGzFile.isFile || onlineCacheGzFile.length() < 100_000L) {
+        val needDownload = forceRefresh || !onlineCacheGzFile.isFile || onlineCacheGzFile.length() < 100_000L
+        if (needDownload) {
             downloadUrlToFile(ONLINE_CATALOG_URL, onlineCacheGzFile)
         }
-        val jsonText = GZIPInputStream(BufferedInputStream(FileInputStream(onlineCacheGzFile), 65536))
-            .bufferedReader(Charsets.UTF_8)
-            .use { it.readText() }
-
-        val arr = JSONArray(jsonText)
-        val list = ArrayList<CardRecord>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val id = o.optString("id", "")
-            if (id.isBlank()) continue
-            list.add(
-                CardRecord(
-                    id = id,
-                    nameEn = o.optString("name_en", ""),
-                    nameUk = o.optString("name_uk", ""),
-                    supertype = o.optString("supertype", ""),
-                    element = o.optString("primary_element", ""),
-                    hp = o.optString("hp", ""),
-                    setNameUa = o.optString("set_name_ua", o.optString("set_name_en", "")),
-                    cardNumber = o.optString("card_number", ""),
-                    rarity = o.optString("rarity_name", ""),
-                    seasonEra = o.optString("season_era", ""),
-                    priceUah = o.optDouble("price_estimate_2026_uah", 0.0),
-                    priceUsd = o.optDouble("price_estimate_2026_usd", 0.0),
-                    rulesSummary = o.optString("rules_summary", ""),
-                    attacksText = formatAttacks(o.optString("attacks_json", ""))
-                )
-            )
+        val list = try {
+            parseOnlineCatalogStream(onlineCacheGzFile)
+        } catch (e: IOException) {
+            if (!forceRefresh) {
+                onlineCacheGzFile.delete()
+                downloadUrlToFile(ONLINE_CATALOG_URL, onlineCacheGzFile)
+                parseOnlineCatalogStream(onlineCacheGzFile)
+            } else {
+                throw e
+            }
         }
         cachedOnlineCards = list
         return list
+    }
+
+    private fun parseOnlineCatalogStream(file: File): List<CardRecord> {
+        val list = ArrayList<CardRecord>(21_000)
+        val internPool = HashMap<String, String>(512)
+        fun intern(s: String): String = if (s.isEmpty()) "" else internPool.getOrPut(s) { s }
+
+        JsonReader(
+            InputStreamReader(
+                GZIPInputStream(BufferedInputStream(FileInputStream(file), 32_768)),
+                Charsets.UTF_8
+            )
+        ).use { reader ->
+            reader.isLenient = true
+            reader.beginArray()
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                var id = ""
+                var nameEn = ""
+                var nameUk = ""
+                var supertype = ""
+                var element = ""
+                var hp = ""
+                var setNameUa = ""
+                var setNameEn = ""
+                var cardNumber = ""
+                var rarity = ""
+                var seasonEra = ""
+                var priceUah = 0.0
+                var priceUsd = 0.0
+                var rulesSummary = ""
+                var attacksRaw = ""
+
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    when (reader.nextName()) {
+                        "id" -> id = readStringOrEmpty(reader)
+                        "name_en" -> nameEn = readStringOrEmpty(reader)
+                        "name_uk" -> nameUk = readStringOrEmpty(reader)
+                        "supertype" -> supertype = intern(readStringOrEmpty(reader))
+                        "primary_element" -> element = intern(readStringOrEmpty(reader))
+                        "hp" -> hp = readStringOrEmpty(reader)
+                        "set_name_ua" -> setNameUa = readStringOrEmpty(reader)
+                        "set_name_en" -> setNameEn = readStringOrEmpty(reader)
+                        "card_number" -> cardNumber = readStringOrEmpty(reader)
+                        "rarity_name" -> rarity = intern(readStringOrEmpty(reader))
+                        "season_era" -> seasonEra = intern(readStringOrEmpty(reader))
+                        "price_estimate_2026_uah" -> priceUah = readDoubleOrZero(reader)
+                        "price_estimate_2026_usd" -> priceUsd = readDoubleOrZero(reader)
+                        "rules_summary" -> rulesSummary = readStringOrEmpty(reader)
+                        "attacks_json" -> attacksRaw = readStringOrEmpty(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+
+                if (id.isNotBlank()) {
+                    val resolvedSet = intern(if (setNameUa.isNotBlank()) setNameUa else setNameEn)
+                    list.add(
+                        CardRecord(
+                            id = id,
+                            nameEn = nameEn,
+                            nameUk = nameUk,
+                            supertype = supertype,
+                            element = element,
+                            hp = hp,
+                            setNameUa = resolvedSet,
+                            cardNumber = cardNumber,
+                            rarity = rarity,
+                            seasonEra = seasonEra,
+                            priceUah = priceUah,
+                            priceUsd = priceUsd,
+                            rulesSummary = rulesSummary,
+                            attacksText = formatAttacks(attacksRaw)
+                        )
+                    )
+                }
+            }
+            reader.endArray()
+        }
+        return list
+    }
+
+    private fun readStringOrEmpty(reader: JsonReader): String {
+        return when (reader.peek()) {
+            JsonToken.NULL -> {
+                reader.nextNull()
+                ""
+            }
+            JsonToken.STRING, JsonToken.NUMBER -> reader.nextString() ?: ""
+            JsonToken.BOOLEAN -> reader.nextBoolean().toString()
+            else -> {
+                reader.skipValue()
+                ""
+            }
+        }
+    }
+
+    private fun readDoubleOrZero(reader: JsonReader): Double {
+        return when (reader.peek()) {
+            JsonToken.NULL -> {
+                reader.nextNull()
+                0.0
+            }
+            JsonToken.NUMBER -> reader.nextDouble()
+            JsonToken.STRING -> reader.nextString()?.toDoubleOrNull() ?: 0.0
+            else -> {
+                reader.skipValue()
+                0.0
+            }
+        }
     }
 
     private fun filterOnlinePool(all: List<CardRecord>, filter: FilterConfig): List<CardRecord> {

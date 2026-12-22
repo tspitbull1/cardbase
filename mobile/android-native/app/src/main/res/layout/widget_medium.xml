@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="3dp">
 
     <ImageView
         android:id="@+id/widget_card_image"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:contentDescription="@string/app_name"
         android:scaleType="fitCenter"
         android:src="@mipmap/ic_launcher" />
@@ -19,13 +17,18 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_gravity="bottom"
+        android:background="#CC0B1120"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="4dp">
 
         <LinearLayout
+            android:id="@+id/widget_text_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -37,7 +40,7 @@
                 android:maxLines="1"
                 android:text="GuppyCard"
                 android:textColor="#F8FAFC"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -48,18 +51,31 @@
                 android:maxLines="1"
                 android:text="Натисніть 🎲 для картки"
                 android:textColor="#38BDF8"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_btn_timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_pill_bg"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="3dp"
+            android:text="⏱️"
+            android:textColor="#FBBF24"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_btn_next"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_pill_bg"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="4dp"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="3dp"
             android:text="🎲"
             android:textColor="#F8FAFC"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

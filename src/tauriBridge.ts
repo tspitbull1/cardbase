@@ -85,15 +85,22 @@ async function writeCatalogToIdb(cards: any[]): Promise<void> {
 async function decodeCatalogResponse(resp: Response): Promise<any[]> {
   const buf = new Uint8Array(await resp.arrayBuffer());
   const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  let parsed: unknown;
   if (isGzip) {
     if (typeof DecompressionStream !== "undefined") {
       const ds = new DecompressionStream("gzip");
       const stream = new Blob([buf]).stream().pipeThrough(ds);
-      return await new Response(stream).json();
+      parsed = await new Response(stream).json();
+    } else {
+      throw new Error("Браузер не підтримує DecompressionStream('gzip')");
     }
-    throw new Error("Браузер не підтримує DecompressionStream('gzip')");
+  } else {
+    parsed = JSON.parse(new TextDecoder().decode(buf));
   }
-  return JSON.parse(new TextDecoder().decode(buf));
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error("Каталог карток порожній або пошкоджений");
+  }
+  return parsed;
 }
 
 let webCardsCache: any[] | null = null;
@@ -142,6 +149,7 @@ async function loadWebCards(): Promise<any[]> {
         `https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=${WEB_CATALOG_VERSION}`,
       ];
       let loaded: any[] | null = null;
+      const errors: string[] = [];
       for (const url of candidates) {
         try {
           const gzResp = await fetch(url);
@@ -149,14 +157,26 @@ async function loadWebCards(): Promise<any[]> {
             loaded = await decodeCatalogResponse(gzResp);
             break;
           }
-        } catch {
-          // try next source
+          errors.push(`${url} -> HTTP ${gzResp.status}`);
+        } catch (err) {
+          errors.push(`${url} -> ${String(err)}`);
         }
       }
       if (!loaded) {
-        const plainResp = await fetch(`${base}cards_web.json?v=${WEB_CATALOG_VERSION}`);
-        if (!plainResp.ok) throw new Error("Не вдалося завантажити веб-каталог карток");
+        const plainUrl = `${base}cards_web.json?v=${WEB_CATALOG_VERSION}`;
+        const plainResp = await fetch(plainUrl).catch((err) => {
+          errors.push(`${plainUrl} -> ${String(err)}`);
+          return null;
+        });
+        if (!plainResp || !plainResp.ok) {
+          const detail = errors.join(" | ");
+          console.error("Failed to load web catalog:", detail);
+          throw new Error(`Не вдалося завантажити веб-каталог карток (${detail})`);
+        }
         const plainCards: any[] = await plainResp.json();
+        if (!Array.isArray(plainCards) || plainCards.length === 0) {
+          throw new Error("Некоректний формат cards_web.json");
+        }
         cards = plainCards;
       } else {
         cards = loaded;

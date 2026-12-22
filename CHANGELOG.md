@@ -2,6 +2,24 @@
 
 Усі помітні зміни в **GuppyCard Widget (cardbase)** задокументовано у цьому файлі.
 
+## [0.1.0 — Mobile Fixes: Віджети 1×1→Full, швидке перемикання 1–10 с, Tauri Android & CI Emulator QA] — 2026-12-22
+
+### Виправлено — Android Native (Варіант B) та iOS
+- **Адаптивні 4-рівневі макети віджета:** додано окремий вертикальний портретний макет (`widget_expanded_portrait.xml`) для великих/повноекранних віджетів замість 2-колонкового спліту з порожнім місцем; `widget_medium.xml` переведено на `FrameLayout` на всю висоту з компактною панеллю; у `widget_compact_1x1.xml` прибрано зайвий підпис на малих комірках; додано орієнтаційно-залежний розрахунок розмірів (`OPTION_APPWIDGET_MAX_HEIGHT` у портреті) і вищу роздільну здатність бітмапів.
+- **Швидке перемикання 1 / 2 / 5 / 10 с:** додано `WidgetFastSwitchService` (Foreground Service `specialUse` із паузою при вимкненому екрані та попередньою підзавантаженням наступної картки), кнопку швидкого таймера `⏱️` прямо на віджеті, кнопку `⏱️ Авто` всередині застосунку та prefetching у `GuppyLiveWallpaperService`.
+- **Точні назви стихій з SQLite:** виправлено фільтри стихій на Android (`MainActivity`, `WidgetConfigActivity`, `GuppyLiveWallpaperService`) та iOS (`ContentView.swift`): `Електрика`, `Психіка`, `Бій`, `Фея` (замість `Блискавка`/`Психо`/`Боротьба`).
+- **Потоковий парсер каталогу (`JsonReader`) проти OOM:** `CardRepository.loadOnlineCards()` переведено з `readText() + JSONArray` (~134 МБ буфер і краш `OutOfMemoryError` на Android 14 із лімітом heap 192 МБ) на потоковий `android.util.JsonReader` прямо з `GZIPInputStream` з інтернуванням повторюваних рядків (`supertype`, `element`, `setNameUa`, `rarity`, `seasonEra`) та пропуском ~26 невикористаних полів.
+
+### Виправлено — Android Tauri v2 (Варіант A) & CI
+- **R8/ProGuard-захист для Room/WorkManager/Startup:** додано keep-правила для `androidx.room.RoomDatabase`, `androidx.work.**`, `androidx.startup.**`, `androidx.sqlite.**` і `@JavascriptInterface` в `inject_widget_and_wallpaper.py` та `mobile/android-native/app/proguard-rules.pro` (усуває миттєвий краш `NoSuchMethodException: WorkDatabase_Impl.<init>` на старті Tauri Android).
+- Увімкнено `useHttpsScheme: true` в `src-tauri/tauri.android.conf.json` та розширено `security.csp` у `tauri.conf.json` (`https://ipc.localhost`, `http/https://tauri.localhost`, `blob:`, `data:`).
+- `vite.config.ts` тепер залишає `cards_web.json.gz` (4.65 МБ) у мобільних Tauri-збірках (онлайн/офлайн старт без падіння), продовжуючи вирізати його з десктопних інсталяторів.
+- Приховано десктопні елементи вікна, `.resize-handle` і виклики `setSize`/`alwaysOnTop` у мобільному Tauri; додано safe-area відступ під статус-бар, безпечний fallback ініціалізації PixiJS WebGL і видиме повідомлення про помилки старту.
+- Зафіксовано **`compileSdk 36` / `targetSdk 35`** (вимога `:tauri-android` 2.12.5) та **NDK 27/28** замість preview API 37 / NDK 30, додано дзеркало Google Maven Central для `:buildSrc`, `armv7` поруч із `aarch64`, а також `zipalign -P 16` для 16 KB page size.
+- Додано автоматичний job **`android-emulator-test`** (Android 14, API 34, `/dev/kvm`) у `build-mobile.yml` для перевірки обох APK зі скріншотами, `dumpsys meminfo` й `logcat`.
+
+---
+
 ## [0.1.0 — Mobile: Android (Native & Tauri) + iOS SwiftUI/WidgetKit] — 2026-12-21
 
 ### Додано — Android та iPhone (Віджети Home/Lock + Живі шпалери + Онлайн/Офлайн БД)
