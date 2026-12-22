@@ -181,6 +181,18 @@ async function initGuppyViewer() {
     return bannerVisible ? Math.ceil(bannerEl!.getBoundingClientRect().height) + 18 : 12;
   };
 
+  const syncExpandedPageHeight = (panel: HTMLElement, topY: number, bannerClearance: number) => {
+    requestAnimationFrame(() => {
+      if (!document.documentElement.classList.contains("web-expanded-page")) {
+        document.body.style.minHeight = "";
+        return;
+      }
+      const panelH = Math.ceil(panel.getBoundingClientRect().height || panel.scrollHeight || 0);
+      const totalH = Math.max(window.innerHeight, Math.ceil(topY + panelH + bannerClearance + 24));
+      document.body.style.minHeight = `${totalH}px`;
+    });
+  };
+
   const alignTranslationUnderCard = () => {
     const tBody = document.getElementById("trans-body");
     const panel = (tBody?.parentElement || document.getElementById("card-translation-overlay") || document.getElementById("info-panel")) as HTMLElement | null;
@@ -193,15 +205,38 @@ async function initGuppyViewer() {
 
     const baseWidth = Math.max(zoomPct < 100 ? 120 : 320, Math.round(CARD_W * cardRoot.scale.x));
     const autoWidth = Math.round(baseWidth * (1 + (zScale - 1) * 0.75));
-    const scaledWidth = Math.min(viewportW - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
-
     const bannerClearance = getInstallBannerClearance();
     const isExpandedWeb = !isDesktopTauri && panel.classList.contains("is-expanded-locked");
 
+    // У режимі 🔒 Текст у браузері показуємо повний текст на всю ширину/висоту сторінки без внутрішнього скролу
+    const expandedWidth = viewportW <= 640 ? viewportW - 16 : Math.min(580, viewportW - 32);
+    const scaledWidth = isExpandedWeb
+      ? Math.min(viewportW - 16, Math.max(autoWidth, expandedWidth))
+      : Math.min(viewportW - 16, manualOverlayW ? Math.max(autoWidth, manualOverlayW) : autoWidth);
+
     // ЗАВЖДИ розміщуємо текст строго під нижнім краєм картки (+8px) — ніколи не накладаємося на картку
     const finalTop = Math.round(cardBottomY + 8);
+
+    if (isExpandedWeb) {
+      panel.style.position = "absolute";
+      panel.style.setProperty("top", `${finalTop}px`, "important");
+      panel.style.setProperty("bottom", "auto", "important");
+      panel.style.bottom = "auto";
+      panel.style.left = "50%";
+      panel.style.transform = "translateX(-50%)";
+      panel.style.width = `${scaledWidth}px`;
+      panel.style.setProperty("max-height", "none", "important");
+      panel.style.height = "auto";
+      panel.style.paddingBottom = "14px";
+      panel.style.overflow = "visible";
+      panel.style.zIndex = "50";
+      syncExpandedPageHeight(panel, finalTop, bannerClearance);
+      return;
+    }
+
+    document.body.style.minHeight = "";
     const availBelow = Math.max(88, viewportH - finalTop - bannerClearance);
-    const targetMaxH = manualOverlayH && !isExpandedWeb ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
+    const targetMaxH = manualOverlayH ? Math.min(availBelow, Math.max(120, manualOverlayH)) : availBelow;
 
     panel.style.position = "fixed";
     panel.style.setProperty("top", `${finalTop}px`, "important");
@@ -211,7 +246,7 @@ async function initGuppyViewer() {
     panel.style.transform = "translateX(-50%)";
     panel.style.width = `${scaledWidth}px`;
     panel.style.setProperty("max-height", `${targetMaxH}px`, "important");
-    if (manualOverlayH && !isExpandedWeb) {
+    if (manualOverlayH) {
       panel.style.height = `${targetMaxH}px`;
     } else {
       panel.style.height = "auto";
@@ -222,7 +257,11 @@ async function initGuppyViewer() {
   };
 
   window.visualViewport?.addEventListener("resize", () => (window as any).resetToCenter?.());
-  window.visualViewport?.addEventListener("scroll", () => alignTranslationUnderCard());
+  window.visualViewport?.addEventListener("scroll", () => {
+    if (!document.documentElement.classList.contains("web-expanded-page")) {
+      alignTranslationUnderCard();
+    }
+  });
   window.addEventListener("orientationchange", () => {
     window.setTimeout(() => {
       (window as any).resetToCenter?.();
@@ -320,13 +359,13 @@ async function initGuppyViewer() {
     const textVisible = !transOverlay.classList.contains("hidden");
     const isExpandedWeb = !isDesktopTauri && transOverlay.classList.contains("is-expanded-locked");
 
-    // Резервуємо місце під карткою під плашку тексту й банер, щоб текст ніколи не накладався на картку
+    // У режимі 🔒 Текст (веб) скролиться вся сторінка, тож картка лишається великою й чіткою, а текст розгортається під нею на весь сайт
     let reserveBelow = bannerClearance + 8;
-    if (textVisible) {
-      const textReserve = isExpandedWeb
-        ? Math.min(320, Math.max(195, Math.round(viewportH * 0.36)))
-        : Math.min(230, Math.max(155, Math.round(viewportH * 0.25)));
+    if (textVisible && !isExpandedWeb) {
+      const textReserve = Math.min(230, Math.max(155, Math.round(viewportH * 0.25)));
       reserveBelow = bannerClearance + textReserve;
+    } else if (isExpandedWeb) {
+      reserveBelow = Math.min(180, Math.max(120, Math.round(viewportH * 0.2)));
     }
 
     const widthScale = (viewportW - 28) / CARD_W;
@@ -335,12 +374,21 @@ async function initGuppyViewer() {
     const baseScale = Math.max(0.30, Math.min(widthScale, heightScale, 0.72));
     let finalScale = baseScale * zoom;
 
-    // У веб/мобільному браузері навіть при великому зумі (125–200%) не заїжджаємо карткою на текстову плашку
-    if (!isDesktopTauri && textVisible) {
+    // У звичайному 1-екранному режимі (📜 Текст) при великому зумі лишаємо місце під прокручувану плашку без накладання
+    if (!isDesktopTauri && textVisible && !isExpandedWeb) {
       const maxCardHWithText = Math.max(145, viewportH - topOffset - bannerClearance - 116);
       const maxScaleByHeight = maxCardHWithText / CARD_H;
       const maxScaleByWidth = (viewportW - 12) / CARD_W;
       finalScale = Math.min(finalScale, Math.max(baseScale, Math.min(maxScaleByHeight, maxScaleByWidth)));
+    } else if (isExpandedWeb) {
+      // У повноекранному режимі 🔒 Текст картка може масштабуватися по ширині екрана, а текст просто зсувається нижче по сторінці
+      const maxScaleByWidth = (viewportW - 12) / CARD_W;
+      finalScale = Math.min(finalScale, Math.max(baseScale, maxScaleByWidth));
+      const neededCanvasH = Math.max(window.innerHeight, Math.ceil(topOffset + CARD_H * finalScale + 24));
+      app.renderer.resize(window.innerWidth, neededCanvasH);
+      container.style.height = `${neededCanvasH}px`;
+    } else {
+      container.style.height = "";
     }
 
     cardRoot.scale.set(finalScale);
@@ -1218,6 +1266,9 @@ async function initGuppyViewer() {
   const renderWithFav = async (c: any, preloadedTex?: Texture) => {
     await origRender(c, preloadedTex);
     syncFavoriteStar();
+    if (document.documentElement.classList.contains("web-expanded-page") && window.scrollY > 0) {
+      window.scrollTo(0, 0);
+    }
     schedulePrefetchTopUp();
   };
 
@@ -1324,11 +1375,25 @@ async function initGuppyViewer() {
   type TextOverlayMode = "normal" | "expanded" | "hidden";
   let textOverlayMode: TextOverlayMode = (localStorage.getItem("guppy_text_mode") as TextOverlayMode) || "normal";
 
+  const setWebExpandedPageMode = (enabled: boolean) => {
+    const active = Boolean(enabled && !isDesktopTauri);
+    const wasActive = document.documentElement.classList.contains("web-expanded-page");
+    document.documentElement.classList.toggle("web-expanded-page", active);
+    document.body.classList.toggle("web-expanded-page", active);
+    if (!active) {
+      document.body.style.minHeight = "";
+      if (wasActive && window.scrollY > 0) {
+        window.scrollTo(0, 0);
+      }
+    }
+  };
+
   const adjustWindowForTextMode = async () => {
     const btn = document.getElementById("btn-toggle-info");
     if (textOverlayMode === "hidden") {
       transOverlay.classList.add("hidden");
       transOverlay.classList.remove("is-expanded-locked");
+      setWebExpandedPageMode(false);
       if (btn) {
         btn.innerHTML = "📜 Текст";
         btn.classList.remove("is-pinned");
@@ -1350,10 +1415,11 @@ async function initGuppyViewer() {
 
     if (textOverlayMode === "normal") {
       transOverlay.classList.remove("is-expanded-locked");
+      setWebExpandedPageMode(false);
       if (btn) {
         btn.innerHTML = "📜 Текст";
         btn.classList.remove("is-pinned");
-        btn.title = "Режим 2/3: Розгорнути більше тексту";
+        btn.title = "Режим 2/3: Розгорнути весь текст на всю сторінку без прокручування в вікні";
       }
       if (isTauriEnv) {
         try {
@@ -1367,8 +1433,9 @@ async function initGuppyViewer() {
       return;
     }
 
-    // Режим "expanded" (🔒 Текст): більше місця під текст строго під карткою без накладання
+    // Режим "expanded" (🔒 Текст): розгортаємо весь текст без внутрішнього скролу на всю сторінку сайту
     transOverlay.classList.add("is-expanded-locked");
+    setWebExpandedPageMode(true);
     if (btn) {
       btn.innerHTML = "🔒 Текст";
       btn.classList.add("is-pinned");

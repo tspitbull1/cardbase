@@ -806,7 +806,29 @@ body.toolbar-is-hidden #green-bar-toggle {
   background: rgba(239, 68, 68, 0.28);
 }
 
-/* Режим 🔒 Текст: у десктопному Tauri вікно розтягується під увесь текст; у веб/мобільному — розгортається вище зі зручним прокручуванням */
+/* Режим 🔒 Текст: у десктопному Tauri вікно розтягується під увесь текст; у веб/мобільному — весь текст без внутрішнього скролу на всю сторінку сайту */
+html.web-expanded-page,
+body.web-expanded-page {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+html.web-expanded-page {
+  background: #090c10;
+}
+body.web-expanded-page {
+  position: relative;
+  background-attachment: fixed;
+}
+body.web-expanded-page #canvas-container canvas {
+  touch-action: pan-y !important;
+}
+
 body.tauri-app .translation-overlay.is-expanded-locked,
 body.tauri-app .translation-overlay.is-expanded-locked[data-scaled="true"] {
   max-height: calc(100vh - 340px) !important;
@@ -827,9 +849,11 @@ body.tauri-app .translation-overlay.is-expanded-locked[data-scaled="true"] .tran
 
 body:not(.tauri-app) .translation-overlay.is-expanded-locked,
 body:not(.tauri-app) .translation-overlay.is-expanded-locked[data-scaled="true"] {
+  position: absolute !important;
+  max-height: none !important;
   height: auto !important;
-  min-height: 70px !important;
-  overflow: hidden !important;
+  min-height: fit-content !important;
+  overflow: visible !important;
   display: flex !important;
   flex-direction: column !important;
   border-color: rgba(96, 165, 250, 0.85);
@@ -837,13 +861,11 @@ body:not(.tauri-app) .translation-overlay.is-expanded-locked[data-scaled="true"]
 }
 body:not(.tauri-app) .translation-overlay.is-expanded-locked .trans-body,
 body:not(.tauri-app) .translation-overlay.is-expanded-locked[data-scaled="true"] .trans-body {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  flex: 1 0 auto !important;
+  min-height: fit-content !important;
+  max-height: none !important;
+  height: auto !important;
+  overflow: visible !important;
 }
 #btn-toggle-info.is-pinned {
   background: rgba(59, 130, 246, 0.35) !important;
