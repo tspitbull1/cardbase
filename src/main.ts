@@ -10,7 +10,9 @@ interface SearchItem {
 }
 
 async function initGuppyViewer() {
-  const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isMobileDevice =
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isDesktopTauri = isTauriEnv && !isMobileDevice;
   const isMobileTauri = isTauriEnv && isMobileDevice;
   document.body.classList.toggle("tauri-app", isDesktopTauri);
@@ -217,12 +219,19 @@ async function initGuppyViewer() {
     } else {
       panel.style.height = "auto";
     }
-    panel.style.paddingBottom = "10px";
+    panel.style.paddingBottom = "max(10px, env(safe-area-inset-bottom))";
     panel.style.overflow = "hidden";
     panel.style.zIndex = "50";
   };
 
   window.visualViewport?.addEventListener("resize", () => alignTranslationUnderCard());
+  window.visualViewport?.addEventListener("scroll", () => alignTranslationUnderCard());
+  window.addEventListener("orientationchange", () => {
+    window.setTimeout(() => {
+      (window as any).resetToCenter?.();
+      alignTranslationUnderCard();
+    }, 180);
+  });
   window.addEventListener("guppy-banner-layout", () => alignTranslationUnderCard());
 
   // Ініціалізація ручок ручного розтягування нижньої плашки
