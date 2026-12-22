@@ -32,6 +32,7 @@ struct ContentView: View {
                     filterSection
                     databaseSection
                     wallpaperShortcutsSection
+                    legalSection
                 }
                 .padding()
             }
@@ -208,6 +209,23 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
+        }
+        .padding()
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var legalSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("🔒 Конфіденційність та про проєкт")
+                .font(.headline)
+                .foregroundStyle(.cyan)
+            Text("GuppyCard не збирає персональні дані, не містить реклами та трекерів. Неофіційний фан-каталог; Pokémon та Pokémon TCG є торговими марками Nintendo / Creatures / GAME FREAK.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let privacyUrl = URL(string: "https://tspitbull1.github.io/cardbase/privacy.html") {
+                Link("📄 Політика конфіденційності (HTTPS)", destination: privacyUrl)
+                    .font(.caption.bold())
+            }
         }
         .padding()
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))

@@ -22,9 +22,24 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: GuppyCard
+        CFBundleDevelopmentRegion: uk
+        LSRequiresIPhoneOS: true
+        LSApplicationCategoryType: public.app-category.utilities
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
         NSPhotoLibraryAddUsageDescription: "Збереження вибраних карток Pokémon TCG в альбом GuppyCard для автозміни шпалер (Photo Shuffle)."
         UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     entitlements:
       path: App/GuppyCardApp.entitlements
       properties:
@@ -33,6 +48,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.guppylm.cardbase.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         OTHER_LDFLAGS: "-lsqlite3 -lz"
     dependencies:
       - target: GuppyCardWidgets
@@ -47,6 +63,10 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: GuppyCard Widgets
+        CFBundleDevelopmentRegion: uk
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

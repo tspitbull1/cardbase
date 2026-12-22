@@ -32,6 +32,9 @@ KOTLIN_FILES = [
 RES_FILES = [
     "res/xml/guppy_widget_info.xml",
     "res/xml/guppy_live_wallpaper.xml",
+    "res/xml/network_security_config.xml",
+    "res/xml/data_extraction_rules.xml",
+    "res/xml/backup_rules.xml",
     "res/drawable/widget_bg.xml",
     "res/drawable/widget_panel_bg.xml",
     "res/drawable/widget_pill_bg.xml",
@@ -88,6 +91,13 @@ def main() -> None:
     # Patch AndroidManifest.xml
     manifest_path = TAURI_MAIN / "AndroidManifest.xml"
     manifest = manifest_path.read_text(encoding="utf-8")
+    if 'android:networkSecurityConfig="@xml/network_security_config"' not in manifest:
+        manifest = re.sub(r'\s*android:usesCleartextTraffic="[^"]*"', "", manifest)
+        manifest = manifest.replace(
+            "<application",
+            '<application\n        android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"\n        android:dataExtractionRules="@xml/data_extraction_rules"\n        android:fullBackupContent="@xml/backup_rules"',
+            1,
+        )
     if "GuppyCardWidgetProvider" not in manifest:
         perms = """    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

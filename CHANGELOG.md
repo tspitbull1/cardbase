@@ -2,11 +2,22 @@
 
 Усі помітні зміни в **GuppyCard Widget (cardbase)** задокументовано у цьому файлі.
 
+## [0.1.0 — Store Compliance, Security Hardening, Social Preview & Privacy Audit] — 2026-12-22
+
+### Додано та оформлено для маркетів (Google Play & Apple App Store)
+- **Візуальне оформлення та SEO:** згенеровано широкоформатний банер проєкту для GitHub Social Preview (`docs/assets/social-preview.png`, `1280×640`), Open Graph / Twitter / Google Search (`public/og-preview.png`, `1200×630`) та Google Play Feature Graphic (`docs/assets/play-feature-graphic.png`, `1024×500`); додано повні Open Graph, Twitter Card та JSON-LD теги в `index.html` і клікабельну обкладинку в `README.md`.
+- **Android безпека та Google Play (`.aab`):** додано строгий `network_security_config.xml` (`cleartextTrafficPermitted="false"`, лише системні CA), `data_extraction_rules.xml` і `backup_rules.xml` (виключено 68 МБ SQLite та кеш зображень з Auto Backup), адаптивні іконки (`mipmap-anydpi-v26` + `mdpi–xxxhdpi`) для Native Android, вбудоване посилання на Політику конфіденційності та збірку підписаних Google Play `.aab` поруч із `.apk` + автоматичні перевірки `aapt2`/`apksigner` у CI.
+- **iOS безпека та App Store Connect:** додано обов'язковий `PrivacyInfo.xcprivacy` у **обидва** таргети (`GuppyCardApp` і `GuppyCardWidgets`: `NSPrivacyTracking=false`, `UserDefaults` `CA92.1`/`1C8F.1`, `FileTimestamp` `C617.1`), непрозору іконку `AppIcon-1024.png` (`1024×1024` RGB без альфа-каналу), `ITSAppUsesNonExemptEncryption=false`, строгий `NSAppTransportSecurity` (`NSAllowsArbitraryLoads=false`), орієнтації iPhone/iPad та CI-валідацію `plutil`/`sips`.
+- **Політика конфіденційності та чекліст подачі:** додано двомовну `PRIVACY_POLICY.md` + живу HTTPS-сторінку `public/privacy.html` (GitHub Pages) і повний пакет подачі `docs/STORE_SUBMISSION.md` (Data Safety, FGS `specialUse`, Privacy Nutrition Label, App Review Notes, описи UA/EN).
+- **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
+
+---
+
 ## [0.1.0 — Mobile Fixes: Віджети 1×1→Full, швидке перемикання 1–10 с, Tauri Android & CI Emulator QA] — 2026-12-22
 
 ### Виправлено — Android Native (Варіант B) та iOS
 - **Адаптивні 4-рівневі макети віджета:** додано окремий вертикальний портретний макет (`widget_expanded_portrait.xml`) для великих/повноекранних віджетів замість 2-колонкового спліту з порожнім місцем; `widget_medium.xml` переведено на `FrameLayout` на всю висоту з компактною панеллю; у `widget_compact_1x1.xml` прибрано зайвий підпис на малих комірках; додано орієнтаційно-залежний розрахунок розмірів (`OPTION_APPWIDGET_MAX_HEIGHT` у портреті) і вищу роздільну здатність бітмапів.
-- **Швидке перемикання 1 / 2 / 5 / 10 с:** додано `WidgetFastSwitchService` (Foreground Service `specialUse` із паузою при вимкненому екрані та попередньою підзавантаженням наступної картки), кнопку швидкого таймера `⏱️` прямо на віджеті, кнопку `⏱️ Авто` всередині застосунку та prefetching у `GuppyLiveWallpaperService`.
+- **Швидке перемикання 1 / 2 / 5 / 10 с:** додано `WidgetFastSwitchService` (Foreground Service `specialUse` із паузою при вимкненому екрані та попереднім підзавантаженням наступної картки), кнопку швидкого таймера `⏱️` прямо на віджеті, кнопку `⏱️ Авто` всередині застосунку та prefetching у `GuppyLiveWallpaperService`.
 - **Точні назви стихій з SQLite:** виправлено фільтри стихій на Android (`MainActivity`, `WidgetConfigActivity`, `GuppyLiveWallpaperService`) та iOS (`ContentView.swift`): `Електрика`, `Психіка`, `Бій`, `Фея` (замість `Блискавка`/`Психо`/`Боротьба`).
 - **Потоковий парсер каталогу (`JsonReader`) проти OOM:** `CardRepository.loadOnlineCards()` переведено з `readText() + JSONArray` (~134 МБ буфер і краш `OutOfMemoryError` на Android 14 із лімітом heap 192 МБ) на потоковий `android.util.JsonReader` прямо з `GZIPInputStream` з інтернуванням повторюваних рядків (`supertype`, `element`, `setNameUa`, `rarity`, `seasonEra`) та пропуском ~26 невикористаних полів.
 
@@ -76,7 +87,7 @@
   - Виправлено `basic_where`, параметризовано запити за стихією та виправлено підбір базової Енергії (Драконам більше не підставляється `14× Double Colorless Energy`).
 - **Кеш зображень та мережа (`offline_cache.rs`, `pricing.rs`)**:
   - Виправлено генерацію URL для 10 карток зі слешем у `card_number` (`bw10-29`, `zsv10pt5-153..161`).
-  - Прибрано зашитий шлях `/home/bromidze/pokemon_pipeline` (залишено опціональну змінну `GUPPY_IMAGES_DIR`).
+  - Прибрано зашитий локальний шлях розробника (`pokemon_pipeline`, залишено опціональну змінну `GUPPY_IMAGES_DIR`).
   - Тильну сторону картки переведено на кешований 60 КБ WebP замість повторного Base64-кодування 900 КБ PNG на кожному кліку.
   - Виправлено фоновий синк НБУ (не оновлює `last_sync_ts` в офлайні) і прибрано неробочий цикл запитів до TCGdex `/v2/en/sets/{set_id}`.
 - **Безпека та платформи**: перевірка схеми `http://`/`https://` у `open_external_url`, заміна `cmd.exe` на Windows на `rundll32` + `CREATE_NO_WINDOW`, пропуск `wmctrl` у Wayland-сесіях Linux.

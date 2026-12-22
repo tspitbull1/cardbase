@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -366,6 +367,33 @@ class MainActivity : AppCompatActivity() {
             }
         })
         root.addView(dbBox)
+
+        // 5. Privacy Policy & Unofficial Fan App Disclaimer (Google Play compliance)
+        val legalBox = cardBox()
+        legalBox.addView(TextView(this).apply {
+            text = "🔒 Конфіденційність та про проєкт"
+            textSize = 15f
+            setTextColor(0xFF38BDF8.toInt())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 8)
+        })
+        legalBox.addView(TextView(this).apply {
+            text = "GuppyCard не збирає персональні дані, не містить реклами та трекерів. Неофіційний фан-каталог; Pokémon та Pokémon TCG є торговими марками Nintendo / Creatures / GAME FREAK."
+            textSize = 12f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(0, 0, 0, 10)
+        })
+        legalBox.addView(Button(this).apply {
+            text = "📄 Політика конфіденційності (HTTPS)"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://tspitbull1.github.io/cardbase/privacy.html")))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Не вдалося відкрити браузер", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        root.addView(legalBox)
 
         setContentView(ScrollView(this).apply { addView(root) })
     }

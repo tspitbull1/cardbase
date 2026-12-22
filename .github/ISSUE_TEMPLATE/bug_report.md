@@ -8,6 +8,9 @@ assignees: ""
 
 ### Платформа
 - [ ] Web / PWA (`tspitbull1.github.io/cardbase`)
+- [ ] Android — Native Kotlin (Варіант B)
+- [ ] Android — Tauri v2 (Варіант A)
+- [ ] iPhone / iPad — iOS SwiftUI + WidgetKit
 - [ ] Windows (`.exe` / `.msi`)
 - [ ] Linux (`.deb` / `.rpm` / `.AppImage`)
 - [ ] Помилка в базі / перекладі картки

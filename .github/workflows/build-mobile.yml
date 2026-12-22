@@ -59,22 +59,38 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=guppycard-ci-pass" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Kotlin unit tests & build Release APK
+      - name: Run Kotlin unit tests, build Release APK + Play Store AAB & verify security
         working-directory: mobile/android-native
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || env.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || env.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || env.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle testDebugUnitTest assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleRelease bundleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
-          ls -lh "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.aab"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk")
+          echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:|application-debuggable" || true
+          echo "$BADGING" | grep -q "targetSdkVersion:'35'" || (echo "::error::Native APK targetSdk must be >= 35" && exit 1)
+          if echo "$BADGING" | grep -q "application-debuggable"; then
+            echo "::error::Native release APK must not be debuggable!" && exit 1
+          fi
+          "$BUILD_TOOLS/aapt2" dump xmltree "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk" --file AndroidManifest.xml | grep -q "usesCleartextTraffic.*=false" || (echo "::error::usesCleartextTraffic must be false" && exit 1)
+          ls -lh "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk" "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.aab"
 
       - name: Upload Native Android APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: GuppyCard-Native-Android-APK
           path: ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.apk
+
+      - name: Upload Native Android AAB artifact (Google Play)
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuppyCard-Native-Android-AAB
+          path: ${{ runner.temp }}/GuppyCard-Native-Android-v0.1.0.aab
 
       - name: Attach Native Android APK to Release v0.1.0
         if: github.ref == 'refs/heads/main'
@@ -132,11 +148,11 @@ jobs:
           npx tauri android init --ci
           python3 mobile/tauri-android-extras/inject_widget_and_wallpaper.py
 
-      - name: Build Tauri Android APK (aarch64 + armv7)
+      - name: Build Tauri Android APK + Play Store AAB (aarch64 + armv7)
         run: |
-          npx tauri android build --apk --target aarch64 --target armv7
+          npx tauri android build --apk --aab --target aarch64 --target armv7
 
-      - name: Sign Tauri Android APK
+      - name: Sign & Security-Verify Tauri Android APK and AAB
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -144,10 +160,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          RAW_AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name "*.aab" | head -n 1)
           echo "Found Tauri APK: $RAW_APK"
+          echo "Found Tauri AAB: $RAW_AAB"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           ALIGNED="${RUNNER_TEMP}/tauri-aligned.apk"
           SIGNED="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk"
+          SIGNED_AAB="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.aab"
           "$BUILD_TOOLS/zipalign" -P 16 -f -p 4 "$RAW_APK" "$ALIGNED" || "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
 
           KS_PATH="${RUNNER_TEMP}/guppy-tauri.jks"
@@ -172,14 +191,38 @@ jobs:
             --ks-key-alias "$KEY_ALIAS" \
             --key-pass "pass:$KEY_PASS" \
             --out "$SIGNED" "$ALIGNED"
-          "$BUILD_TOOLS/apksigner" verify "$SIGNED"
-          ls -lh "$SIGNED"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$SIGNED"
+
+          if [ -n "$RAW_AAB" ]; then
+            cp "$RAW_AAB" "$SIGNED_AAB"
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore "$KS_PATH" \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              "$SIGNED_AAB" "$KEY_ALIAS"
+            jarsigner -verify "$SIGNED_AAB"
+          fi
+
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$SIGNED")
+          echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:|native-code:|application-debuggable" || true
+          echo "$BADGING" | grep -q "targetSdkVersion:'35'" || (echo "::error::Tauri APK targetSdk must be >= 35" && exit 1)
+          if echo "$BADGING" | grep -q "application-debuggable"; then
+            echo "::error::Tauri release APK must not be debuggable!" && exit 1
+          fi
+          "$BUILD_TOOLS/aapt2" dump xmltree "$SIGNED" --file AndroidManifest.xml | grep -q "usesCleartextTraffic.*=false" || (echo "::error::Tauri usesCleartextTraffic must be false" && exit 1)
+          ls -lh "$SIGNED" "$SIGNED_AAB"
 
       - name: Upload Tauri Android APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: GuppyCard-Tauri-Android-APK
           path: ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.apk
+
+      - name: Upload Tauri Android AAB artifact (Google Play)
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuppyCard-Tauri-Android-AAB
+          path: ${{ runner.temp }}/GuppyCard-Tauri-Android-v0.1.0.aab
 
       - name: Attach Tauri Android APK to Release v0.1.0
         if: github.ref == 'refs/heads/main'
@@ -215,6 +258,29 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
+
+      - name: Verify iOS App Store Security & Compliance (PrivacyInfo, ATS, Export, AppIcon)
+        working-directory: mobile/ios-native
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/GuppyCardApp.app"
+          EXT_PATH="$APP_PATH/PlugIns/GuppyCardWidgets.appex"
+          test -f "$APP_PATH/PrivacyInfo.xcprivacy" || (echo "::error::Missing PrivacyInfo.xcprivacy in GuppyCardApp.app" && exit 1)
+          test -f "$EXT_PATH/PrivacyInfo.xcprivacy" || (echo "::error::Missing PrivacyInfo.xcprivacy in GuppyCardWidgets.appex" && exit 1)
+          plutil -lint "$APP_PATH/PrivacyInfo.xcprivacy" "$EXT_PATH/PrivacyInfo.xcprivacy"
+          python3 - << 'PY'
+          import plistlib, sys
+          app_plist = plistlib.load(open("build/Build/Products/Release-iphoneos/GuppyCardApp.app/Info.plist", "rb"))
+          ext_plist = plistlib.load(open("build/Build/Products/Release-iphoneos/GuppyCardApp.app/PlugIns/GuppyCardWidgets.appex/Info.plist", "rb"))
+          assert app_plist.get("ITSAppUsesNonExemptEncryption") is False, "ITSAppUsesNonExemptEncryption must be false"
+          assert app_plist.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads") is False, "ATS must disallow arbitrary loads"
+          assert ext_plist.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads") is False, "Widget ATS must disallow arbitrary loads"
+          assert app_plist.get("CFBundleShortVersionString") == ext_plist.get("CFBundleShortVersionString"), "App and Widget marketing versions must match"
+          assert app_plist.get("CFBundleVersion") == ext_plist.get("CFBundleVersion"), "App and Widget build versions must match"
+          print("iOS Info.plist & PrivacyInfo compliance checks PASSED:", app_plist.get("CFBundleIdentifier"), app_plist.get("CFBundleShortVersionString"))
+          PY
+          sips -g hasAlpha -g pixelWidth -g pixelHeight App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png | tee /tmp/ios_icon.txt
+          grep -q "hasAlpha: no" /tmp/ios_icon.txt || (echo "::error::iOS AppIcon must not have alpha channel!" && exit 1)
+          grep -q "pixelWidth: 1024" /tmp/ios_icon.txt || (echo "::error::iOS AppIcon must be 1024px wide!" && exit 1)
 
       - name: Package IPA (unsigned for AltStore/SideStore/Xcode)
         working-directory: mobile/ios-native

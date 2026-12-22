@@ -1,114 +1,129 @@
 <div align="center">
 
-# 🃏 GuppyCard Widget (cardbase)
+<a href="https://tspitbull1.github.io/cardbase/">
+  <img src="docs/assets/social-preview.png" alt="GuppyCard Widget — 3D Каталог карток Pokémon TCG українською, Конструктор колод і Віджети" width="100%" />
+</a>
 
-**3D-переглядач, український переклад 20 635+ карток Pokémon TCG та конструктор колод — у браузері (PWA), на Windows і Linux**
+# 🃏 GuppyCard Widget (`cardbase`)
 
-*Cross-platform 3D Pokémon TCG card viewer, Ukrainian translation database (20,635+ cards), and rule-compliant deck builder built with Tauri v2, Rust, SQLite, PixiJS & TypeScript.*
+**3D-каталог 20 635+ карток Pokémon TCG українською, конструктор колод, масштабовані віджети та живі шпалери — для Web/PWA, Windows, Linux, Android та iPhone**
 
+*Open-source 3D Pokémon TCG card viewer, Ukrainian translation database (20,635+ cards), rule-compliant deck builder, resizable widgets, and live wallpapers built with Tauri v2, Rust, SQLite, PixiJS, Kotlin & SwiftUI.*
+
+[![Build Mobile Apps](https://github.com/tspitbull1/cardbase/actions/workflows/build-mobile.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/build-mobile.yml)
 [![Build Installers](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/build-installers.yml)
 [![Deploy Web & PWA](https://github.com/tspitbull1/cardbase/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/tspitbull1/cardbase/actions/workflows/deploy-pages.yml)
-![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Windows%20%7C%20Linux-0284c7?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Windows%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0284c7?style=flat-square)
 ![Tauri](https://img.shields.io/badge/Tauri-v2-FFC131?style=flat-square&logo=tauri&logoColor=black)
 ![Rust](https://img.shields.io/badge/Backend-Rust%20%2B%20SQLite-DEA584?style=flat-square&logo=rust&logoColor=black)
 ![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)
-[![Підтримати автора](https://img.shields.io/badge/☕_Підтримати_автора-Monobank-111827?style=flat-square&logo=buymeacoffee&logoColor=white)](https://send.monobank.ua/jar/7ZLZQoxhi9)
 
 <p>
   <a href="https://tspitbull1.github.io/cardbase/"><strong>🌐 Відкрити Web / PWA онлайн</strong></a>
   &nbsp;•&nbsp;
-  <a href="https://github.com/tspitbull1/cardbase/releases/tag/v0.1.0"><strong>⬇️ Завантажити інсталятори v0.1.0</strong></a>
+  <a href="https://github.com/tspitbull1/cardbase/releases/tag/v0.1.0"><strong>⬇️ Завантажити v0.1.0</strong></a>
+  &nbsp;•&nbsp;
+  <a href="docs/STORE_SUBMISSION.md"><strong>🏪 Google Play &amp; App Store</strong></a>
+  &nbsp;•&nbsp;
+  <a href="PRIVACY_POLICY.md"><strong>🔒 Політика конфіденційності</strong></a>
   &nbsp;•&nbsp;
   <a href="CHANGELOG.md"><strong>📋 Changelog</strong></a>
 </p>
-
-<img src="docs/widget-preview.png" alt="GuppyCard Widget — 3D Pokémon TCG Card Viewer українською" width="420" />
 
 </div>
 
 ---
 
-## 🌐 Запустити онлайн (Web / PWA)
+## 🌐 Веб-версія (Web / PWA)
 
-👉 **[https://tspitbull1.github.io/cardbase/](https://tspitbull1.github.io/cardbase/)**
-
-- Працює на комп'ютерах та смартфонах без встановлення.
-- Підтримує встановлення як окремого додатку через **«Встановити додаток» / «На екран»** у Chrome, Edge або Safari.
-- Автоматично підтягує актуальний курс USD → UAH від **НБУ** та зберігає колекцію «Обране ⭐» локально.
-
----
-
-## ⬇️ Завантаження десктопної версії (v0.1.0)
-
-Усі білди автоматично збираються в GitHub Actions і публікуються у [GitHub Releases](https://github.com/tspitbull1/cardbase/releases/tag/v0.1.0):
-
-| Платформа | Формат | Посилання |
-| :--- | :--- | :--- |
-| **🪟 Windows (64-bit)** | NSIS інсталятор `.exe` | [`GuppyCard.Widget_0.1.0_x64-setup.exe`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_x64-setup.exe) |
-| **🪟 Windows (64-bit)** | MSI пакет `.msi` | [`GuppyCard.Widget_0.1.0_x64_en-US.msi`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_x64_en-US.msi) |
-| **🐧 Linux (Ubuntu / Debian)** | Пакет `.deb` | [`GuppyCard.Widget_0.1.0_amd64.deb`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_amd64.deb) |
-| **🐧 Linux (Portable)** | `.AppImage` | [`GuppyCard.Widget_0.1.0_amd64.AppImage`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_amd64.AppImage) |
-| **🐧 Linux (Fedora / RHEL)** | Пакет `.rpm` | [`GuppyCard.Widget-0.1.0-1.x86_64.rpm`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget-0.1.0-1.x86_64.rpm) |
-
-> **💡 Підказка для Windows:** Якщо SmartScreen покаже попередження, натисніть **«Докладніше» (More info)** → **«Виконати в будь-якому разі» (Run anyway)**.
+Працює миттєво на комп'ютерах і смартфонах за посиланням **[tspitbull1.github.io/cardbase](https://tspitbull1.github.io/cardbase/)**:
+- Встановлюється як окремий додаток через **«Встановити додаток» / «На екран»** у Chrome, Edge або Safari (Service Worker `guppycard-pwa-v3` + кеш каталогу в **IndexedDB**).
+- Завантажує стиснутий каталог `cards_web.json.gz` (**4.65 МБ**, −90% трафіку), підтягує курс USD → UAH від **НБУ** та зберігає «Обране ⭐» локально.
 
 ---
 
 ## 📱 Мобільні версії: Android та iPhone (Віджети + Живі шпалери)
 
-Обидва Android-варіанти мають різні ідентифікатори пакетів і можуть встановлюватися **одночасно** для порівняння. Підтримують **Онлайн-режим (4.65 МБ)** або **1-клік завантаження локальної SQLite БД (7.84 МБ → 68 МБ)** прямо на смартфон:
+Обидва Android-варіанти мають різні `applicationId` (встановлюються **одночасно** для порівняння), працюють у легкому **Онлайн-режимі (4.65 МБ)** або дозволяють у **1 клік завантажити локальну SQLite БД (7.84 МБ → 68.46 МБ)** прямо на смартфон:
 
-| Версія | Платформа | Можливості | Посилання |
+| Версія | Платформа | Можливості та перевірка | Завантажити |
 | :--- | :--- | :--- | :--- |
-| **⚡ Варіант B — Native Kotlin** | Android 8+ | Ультралегкий APK (~2–3 МБ), масштабований віджет Home/Lock (`1×1 → Full`), живі шпалери `WallpaperService` (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
-| **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ | Повний 3D PixiJS + 15+ фільтрів + Конструктор колод + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
-| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (iOS 16+) | Home + Lock Screen віджети (`Small/Medium/Large` + `Circular/Rectangular/Inline`), Shortcuts `AppIntent` для автошпалер та Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
+| **⚡ Варіант B — Native Kotlin** | Android 8+ (`API 26–35`) | Ультралегкий APK (**1.95 MiB**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`, окремий портретний макет), швидке перемикання `1 / 2 / 5 / 10 с`, живі шпалери (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
+| **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ (`aarch64` + `armv7`) | Повний 3D PixiJS (`83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + вбудований каталог `cards_web.json.gz` + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
+| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (`Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa) |
 
-📘 **Детальна інструкція з підпису (Google Play Keystore / Apple Developer / AltStore) та налаштування шпалер:** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)
+📘 **Встановлення, підпис і шпалери:** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)  
+🏪 **Безпека, сертифікати, `.aab` та чекліст подачі в Google Play і App Store:** [docs/STORE_SUBMISSION.md](docs/STORE_SUBMISSION.md)
+
+---
+
+## ⬇️ Десктопні версії (Windows та Linux — v0.1.0)
+
+Усі пакети автоматично збираються в GitHub Actions із вбудованою офлайн SQLite-базою та публікуються у [GitHub Releases](https://github.com/tspitbull1/cardbase/releases/tag/v0.1.0):
+
+| Платформа | Формат | Розмір | Посилання |
+| :--- | :--- | ---: | :--- |
+| **🪟 Windows (64-bit)** | NSIS інсталятор `.exe` | 6.70 MiB | [`GuppyCard.Widget_0.1.0_x64-setup.exe`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_x64-setup.exe) |
+| **🪟 Windows (64-bit)** | MSI пакет `.msi` | 12.15 MiB | [`GuppyCard.Widget_0.1.0_x64_en-US.msi`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_x64_en-US.msi) |
+| **🐧 Linux (Ubuntu / Debian)** | Пакет `.deb` | 12.15 MiB | [`GuppyCard.Widget_0.1.0_amd64.deb`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_amd64.deb) |
+| **🐧 Linux (Fedora / RHEL)** | Пакет `.rpm` | 12.15 MiB | [`GuppyCard.Widget-0.1.0-1.x86_64.rpm`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget-0.1.0-1.x86_64.rpm) |
+| **🐧 Linux (Portable)** | `.AppImage` | 86.10 MiB | [`GuppyCard.Widget_0.1.0_amd64.AppImage`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard.Widget_0.1.0_amd64.AppImage) |
+
+> **💡 Windows:** якщо SmartScreen покаже попередження для непідписаного білду, натисніть **«Докладніше» (More info)** → **«Виконати в будь-якому разі» (Run anyway)**.
 
 ---
 
 ## ✨ Можливості
 
-- **🇺🇦 Повна база 20 635 карток українською** — назви, атаки, здібності, описи правил, еволюційні ланцюжки, сети, ілюстратори та текст із Покедексу.
-- **🃏 Конструктор колод за офіційними правилами** — генерація колод для форматів **Standard (60)**, **Expanded (60)**, **Unlimited (60)**, **GLC / Gym Leader Challenge (60, 1 стихія, Singleton ×1, без Rule Box)** та **Pre-release (40)** з урахуванням ліміту 4 копій, ACE SPEC / Radiant / Prism Star / Gold Star і пріоритету обраних карток.
-- **🔍 Миттєвий Unicode-пошук та 15+ фільтрів** — регістронезалежний пошук українською й англійською (`пікачу`, `ПІКАЧУ`, `чаріз`, `професор дуб`, ID, номер), фільтрація за сетами, ерами, стихією, рідкістю, фойлом, стадією, варіантом друку, номером Покедексу, маркуванням регуляції, легальністю та ігровими правилами.
-- **💱 Ринкові ціни та курс НБУ (Offline-First)** — ціни в UAH (синхронізуються за курсом НБУ раз на 24 години) та котирування **TCGplayer / Cardmarket** за варіантами друку.
-- **🎴 Інтерактивна 3D-картка (PixiJS + GSAP)** — плавний переворот по кліку, ефект відблиску, слайд-шоу (1 / 2 / 5 / 10 с) і незалежне масштабування картки та тексту (`25% – 200%`).
-- **💾 Офлайн-робота** — вбудована індексована SQLite-база на десктопі + опціональне 4-потокове завантаження зображень на диск; Service Worker (PWA) кеш у веб-версії.
+- **🇺🇦 Повна база 20 635 карток українською** — назви, атаки, здібності, правила, еволюції, сети, ілюстратори та текст із Покедексу.
+- **🃏 Конструктор колод за офіційними правилами** — генерація колод для **Standard (60)**, **Expanded (60)**, **Unlimited (60)**, **GLC / Gym Leader Challenge (60, 1 стихія, Singleton ×1, без Rule Box)** та **Pre-release (40)** із контролем 4 копій і лімітів ACE SPEC / Radiant / Prism Star / Gold Star.
+- **🔍 Миттєвий Unicode-пошук та 15+ фільтрів** — регістронезалежний пошук українською й англійською (`пікачу`, `ПІКАЧУ`, `чаріз`, `професор дуб`, ID, номер), фільтри за сетами, ерами, стихією, рідкістю, фойлом, стадією, Покедексом, регуляцією та легальністю.
+- **💱 Ринкові ціни та курс НБУ** — ціни в UAH (синхронізація за курсом НБУ раз на 24 години) та котирування **TCGplayer / Cardmarket**.
+- **🎴 Інтерактивна 3D-картка (PixiJS + GSAP)** — плавний переворот по кліку, голографічний відблиск, слайд-шоу (`1 / 2 / 5 / 10 с`) і масштабування (`25% – 200%`).
+- **🔒 Приватність та безпека** — 0 реклами, 0 трекерів, 0 збору даних; строгий HTTPS (`cleartextTrafficPermitted="false"` на Android, `NSAllowsArbitraryLoads=false` та `PrivacyInfo.xcprivacy` на iOS, посилений CSP у Tauri).
 
 ---
 
 ## 🧭 Інтерфейс та керування
 
+<details>
+<summary><b>📸 Переглянути скріншот і гайд по елементах інтерфейсу</b></summary>
+
+<p align="center">
+  <img src="docs/widget-preview.png" alt="Приклад 3D-картки у GuppyCard Widget" width="360" />
+</p>
+
 ![Гайд по інтерфейсу GuppyCard Widget](docs/ui-guide.jpg)
+
+</details>
 
 | Елемент панелі | Дія |
 | :--- | :--- |
 | **Покебол (зліва)** | Згорнути / розгорнути верхню панель |
 | **Замок (`🔒` — лише десктоп)** | Закріпити вікно поверх усіх вікон (*Always on Top*) |
 | **Пошук (`🔍 Пошук...`)** | Швидкий пошук українською / англійською / за ID чи номером |
-| **Фільтр (`🌪️`)** | Розширене вікно фільтрів, сортування та колекції «Обране» |
+| **Фільтр (`🌪️`)** | Розширені фільтри, сортування та колекція «Обране» |
 | **Формати (кольоровий Покебол)** | Правила форматів Pokémon TCG та генератор колод |
 | **Текст (`📜` / `🔒 Текст`)** | 3 режими панелі перекладу: звичайний → розгорнутий → прихований |
-| **Інфо (`ℹ️ Інфо`)** | Повні метадані, еволюція, бойова матриця, TCGplayer/Cardmarket ціни, керування офлайн-кешем |
+| **Інфо (`ℹ️ Інфо`)** | Повні метадані, еволюція, бойова матриця, ціни, керування офлайн-кешем |
 | **Кубик (`🎲` або `Space`)** | Випадкова картка (або наступна картка зі згенерованої колоди) |
 | **Зум (`🔍 100%`)** | Масштаб 3D-картки (`25% – 200%`) |
 | **Таймер (`⏱️`)** | Слайд-шоу: вимк. / 1 с / 2 с / 5 с / 10 с |
-| **Кнопки вікна (`🗕` / `🗖` / `✕`)** | Згорнути, на весь екран / відновити, закрити |
+| **Кнопки вікна (`🗕` / `🗖` / `✕`)** | Згорнути, на весь екран / відновити, закрити (десктоп) |
 
-**Перевернути картку:** лівий клік по картці.
+**Перевернути картку:** лівий клік / дотик по картці.
 
 ---
 
-## 🏗️ Стек технологій та оптимізація
+## 🏗️ Архітектура та оптимізація
 
-- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний CSS (`#hud-shell`, 360px+), стиснутий веб-каталог (`cards_web.json.gz` + `DecompressionStream` + IndexedDB), PWA Service Worker (`guppycard-pwa-v3`), фолбек зображень **Pokémon TCG CDN → TCGdex CDN/API**.
-- **Desktop Backend:** Tauri v2 (із посиленим CSP), Rust (edition 2024), `rusqlite` (кероване з'єднання `DbState` + WAL + `busy_timeout` + 10 індексів + явні колонки без `SELECT *`), `reqwest` (rustls), `tokio`.
-- **CI/CD:** GitHub Actions (v7/v6/v5 + `Swatinem/rust-cache@v2`) — автодеплой Web/PWA на GitHub Pages, кросплатформна збірка Windows (`.exe`, `.msi`) та Linux (`.deb`, `.rpm`, `.AppImage`) + запуск `cargo test`.
+- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний `#hud-shell` (360px+), стиснутий каталог (`cards_web.json.gz` + `DecompressionStream` + IndexedDB), PWA Service Worker (`guppycard-pwa-v3`), фолбек зображень **Pokémon TCG CDN → TCGdex CDN/API**.
+- **Desktop Backend:** Tauri v2 (із посиленим CSP), Rust (edition 2024), `rusqlite` (`DbState` + WAL + `busy_timeout` + 10 індексів + явні 53 колонки без `SELECT *`), `reqwest` (`rustls`), `tokio`.
+- **Mobile:** Android Native (Kotlin + `JsonReader` + `WorkManager` + `WidgetFastSwitchService` + `WallpaperService`), Android Tauri v2 (`aarch64` + `armv7` + `.aab`), iOS Native (SwiftUI + `WidgetKit` + `AppIntents` + `libsqlite3`).
+- **CI/CD:** GitHub Actions — автодеплой Web/PWA, збірки Windows/Linux (`cargo test`), Android `.apk` + `.aab`, iOS `.ipa`, автоматична перевірка безпекових маніфестів і живий тест обох Android APK на **Android 14 (API 34 KVM)** емуляторі.
 - **Спільнота:** обговорення й Q&A у [GitHub Discussions](https://github.com/tspitbull1/cardbase/discussions), правила участі у [CONTRIBUTING.md](CONTRIBUTING.md).
 
-| Ресурс | Розмір (після повної оптимізації) |
+| Ресурс | Розмір після оптимізації |
 | :--- | ---: |
 | `guppylm_cards.db` (розпакована SQLite, 53 колонки) | **68.46 МБ** *(було 105.19 МБ, −35%)* |
 | `guppylm_cards.db.gz` (у репозиторії) | **7.84 МБ** *(було 10.06 МБ, −22%)* |
@@ -125,35 +140,28 @@ cd cardbase
 npm install
 gunzip -kf src-tauri/resources/guppylm_cards.db.gz
 
-# Перевірка фронтенду та production-збірка
+# Фронтенд і TypeScript
 npm run build
 
-# Модульні тести Rust-бекенду (Linux: потрібні libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev)
+# Модульні тести Rust-бекенду (Linux: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev)
 cargo test --manifest-path src-tauri/Cargo.toml
+
+# Модульні тести та Release-збірка Android Native
+gradle -p mobile/android-native testDebugUnitTest assembleRelease bundleRelease --no-daemon
 
 # Запуск десктопної dev-версії
 npm run tauri dev
 ```
 
-### Шляхи зберігання даних
-Після першого запуску база розгортається у профіль користувача та автоматично оновлюється при нових версіях із збереженням списку **Обраного ⭐**:
+### Шляхи локальних даних (десктоп)
 - **Windows:** `%APPDATA%\com.guppylm.widget\guppylm_cards.db`
 - **Linux:** `~/.local/share/com.guppylm.widget/guppylm_cards.db`
-- Опціональні змінні середовища: `GUPPY_DB_PATH` (власний шлях до SQLite БД), `GUPPY_IMAGES_DIR` (власна локальна папка з зображеннями `{card_id}.png/.webp/.jpg`).
+- Опціональні змінні середовища: `GUPPY_DB_PATH` (власний шлях до SQLite БД), `GUPPY_IMAGES_DIR` (локальна папка зображень `{card_id}.png/.webp/.jpg`).
 
 ---
 
-<details>
-<summary><b>☕ Підтримати розвиток українського проєкту (Банка Monobank та реквізити)</b></summary>
+## 🔒 Конфіденційність, дисклеймер та ліцензія
 
-* 🔗 **Посилання на Банку:** [send.monobank.ua/jar/7ZLZQoxhi9](https://send.monobank.ua/jar/7ZLZQoxhi9)
-* 💳 **Номер картки Банки:** `4874 1000 3558 2223`
-* 🏦 **IBAN («УКРАЇНСЬКИЙ КОНТЕНТ»):** `UA163220010000026200386699606`
-* 🆔 **ІПН / ЄДРПОУ:** `3403609419`
-* 📝 **Призначення платежу:** `Поповнення рахунку Банки`
-
-</details>
-
-## 📄 Ліцензія
-
-Проєкт поширюється під ліцензією [MIT](LICENSE).
+- **Політика конфіденційності:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md) • [https://tspitbull1.github.io/cardbase/privacy.html](https://tspitbull1.github.io/cardbase/privacy.html)
+- **Дисклеймер:** GuppyCard Widget є неофіційним відкритим некомерційним фан-проєктом і не пов'язаний із The Pokémon Company, Nintendo, Creatures Inc. чи GAME FREAK Inc. Усі назви та зображення карток належать їхнім законним власникам.
+- **Ліцензія:** код проєкту поширюється під ліцензією [MIT](LICENSE).
