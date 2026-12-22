@@ -202,17 +202,25 @@
         color: #38bdf8;
         text-decoration: underline;
       }
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
       .compare {
         width: 100%;
         border-collapse: collapse;
-        font-size: 12.5px;
+        font-size: 12px;
+        table-layout: fixed;
       }
       .compare th,
       .compare td {
         border: 1px solid rgba(148, 163, 184, 0.25);
-        padding: 8px;
+        padding: 6px;
         text-align: left;
         vertical-align: top;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
       .compare th {
         background: rgba(30, 41, 59, 0.75);
@@ -254,32 +262,39 @@
       <!-- Порівняння -->
       <section class="card">
         <h2>Який спосіб обрати?</h2>
-        <table class="compare">
-          <thead>
-            <tr>
-              <th>Спосіб</th>
-              <th>Що отримаєте</th>
-              <th>Чи потрібен ПК?</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>1. Safari PWA</strong><br><span class="badge">Найпростіше</span></td>
-              <td>Іконка на екрані, повноекранний 3D-перегляд, пошук 20 635+ карток, генератор колод, офлайн-режим, <strong>0 попереджень</strong></td>
-              <td><strong>Ні</strong> (10 секунд прямо на iPhone)</td>
-            </tr>
-            <tr>
-              <td><strong>2. Sideloadly (.ipa)</strong><br><span class="badge badge-blue">З віджетами</span></td>
-              <td>Нативний SwiftUI додаток + <strong>віджети на робочий стіл і екран блокування</strong> + офлайн SQLite + експорт шпалер / Shortcuts</td>
-              <td>Так, ПК Windows або Mac + кабель (автооновлення підпису по Wi-Fi)</td>
-            </tr>
-            <tr>
-              <td><strong>3. SideStore (.ipa)</strong><br><span class="badge badge-amber">Без ПК далі</span></td>
-              <td>Той самий нативний додаток із віджетами, але 7-денний підпис оновлюється <strong>прямо на iPhone</strong> без ПК</td>
-              <td>Лише 1 раз для першого налаштування SideStore</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="compare">
+            <colgroup>
+              <col style="width: 30%;" />
+              <col style="width: 44%;" />
+              <col style="width: 26%;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Спосіб</th>
+                <th>Що отримаєте</th>
+                <th>ПК?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Safari PWA</strong><br><span class="badge">Найпростіше</span></td>
+                <td>Іконка на екрані, 3D-перегляд, пошук 20 635+ карток, генератор колод, офлайн, <strong>0 попереджень</strong></td>
+                <td><strong>Ні</strong> (10 с на iPhone)</td>
+              </tr>
+              <tr>
+                <td><strong>2. Sideloadly (.ipa)</strong><br><span class="badge badge-blue">Віджети</span></td>
+                <td>Нативний SwiftUI + <strong>віджети Home/Lock</strong> + офлайн SQLite + шпалери / Shortcuts</td>
+                <td>Так (ПК + кабель, далі Wi-Fi)</td>
+              </tr>
+              <tr>
+                <td><strong>3. SideStore (.ipa)</strong><br><span class="badge badge-amber">Без ПК далі</span></td>
+                <td>Нативний додаток із віджетами, 7-денний підпис оновлюється <strong>прямо на iPhone</strong></td>
+                <td>Лише 1 раз на старті</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <!-- СПОСІБ 1: PWA -->
