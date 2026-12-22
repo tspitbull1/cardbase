@@ -183,5 +183,6 @@ npm run tauri dev
 ## 🔒 Конфіденційність, дисклеймер та ліцензія
 
 - **Політика конфіденційності:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md) • [https://tspitbull1.github.io/cardbase/privacy.html](https://tspitbull1.github.io/cardbase/privacy.html)
+- **Code signing policy:** [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) — криптографічні **GitHub SLSA Build Provenance Attestations** + `SHA256SUMS` для всіх релізів; підготовлено безкоштовний підпис Windows через [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (інструкція налаштування: [docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md](docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md)).
 - **Дисклеймер:** GuppyCard Widget є неофіційним відкритим некомерційним фан-проєктом і не пов'язаний із The Pokémon Company, Nintendo, Creatures Inc. чи GAME FREAK Inc. Усі назви та зображення карток належать їхнім законним власникам.
 - **Ліцензія:** код проєкту поширюється під ліцензією [MIT](LICENSE).
