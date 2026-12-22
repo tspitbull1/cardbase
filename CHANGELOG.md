@@ -9,6 +9,12 @@
 - **Android безпека та Google Play (`.aab`):** додано строгий `network_security_config.xml` (`cleartextTrafficPermitted="false"`, лише системні CA), `data_extraction_rules.xml` і `backup_rules.xml` (виключено 68 МБ SQLite та кеш зображень з Auto Backup), адаптивні іконки (`mipmap-anydpi-v26` + `mdpi–xxxhdpi`) для Native Android, вбудоване посилання на Політику конфіденційності та збірку підписаних Google Play `.aab` поруч із `.apk` + автоматичні перевірки `aapt2`/`apksigner` у CI.
 - **iOS безпека та App Store Connect:** додано обов'язковий `PrivacyInfo.xcprivacy` у **обидва** таргети (`GuppyCardApp` і `GuppyCardWidgets`: `NSPrivacyTracking=false`, `UserDefaults` `CA92.1`/`1C8F.1`, `FileTimestamp` `C617.1`), непрозору іконку `AppIcon-1024.png` (`1024×1024` RGB без альфа-каналу), `ITSAppUsesNonExemptEncryption=false`, строгий `NSAppTransportSecurity` (`NSAllowsArbitraryLoads=false`), орієнтації iPhone/iPad та CI-валідацію `plutil`/`sips`.
 - **Політика конфіденційності та чекліст подачі:** додано двомовну `PRIVACY_POLICY.md` + живу HTTPS-сторінку `public/privacy.html` (GitHub Pages) і повний пакет подачі `docs/STORE_SUBMISSION.md` (Data Safety, FGS `specialUse`, Privacy Nutrition Label, App Review Notes, описи UA/EN).
+- **iOS виправлення на основі уроків Android + iOS Simulator QA:**
+  - Захист від OOM у 30 МБ WidgetKit: `CardDatabaseService` зберігає компактний пул `widget_pool_v1.json` (~20 КБ, до 60 карток за фільтром) у App Group, тож розширення віджета ніколи не розпаковує 48 МБ JSON у пам'яті.
+  - Типізований `Codable`-парсер (`RawCatalogCard`) усунув баг `"HP <null>"` на 3 159 картках Тренерів/Енергій, зменшив споживання RAM і додав форматований список атак (`attacksText`).
+  - Виправлено потенційний use-after-free у `sqlite3_bind_text` (перехід із `nil`/`SQLITE_STATIC` на `SQLITE_TRANSIENT`), додано повноцінний Unicode-пошук кирилицею в офлайн SQLite та `isExcludedFromBackup = true` (вимога Apple Guideline 2.23).
+  - Додано обов'язковий для iOS 17+ `.containerBackground(for: .widget)`, вертикальний портретний макет для великого віджета `.systemLarge` та швидке автоперемикання `1 / 2 / 5 / 10 с` (`⏱️ Авто`) у `ContentView.swift`.
+  - Додано набір XCTest (`CardCoreTests.swift`) та живий запуск на **iOS Simulator** у `build-mobile.yml` зі скріншотом.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
 
 ---

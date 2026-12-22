@@ -10,6 +10,10 @@ struct ContentView: View {
     @State private var isLoading = false
     @State private var statusMessage = ""
     @State private var isFavorite = false
+    @State private var inAppAutoSec = 0
+    @State private var autoTask: Task<Void, Never>?
+
+    private let quickAutoIntervals = [0, 1, 2, 5, 10]
 
     private let elements = [
         ("Всі стихії", ""), ("🔥 Вогонь", "Вогонь"), ("💧 Вода", "Вода"),
@@ -41,6 +45,11 @@ struct ContentView: View {
         }
         .task {
             await loadNextCard()
+            await CardDatabaseService.shared.refreshWidgetPool(filter: filter)
+        }
+        .onDisappear {
+            autoTask?.cancel()
+            autoTask = nil
         }
     }
 
@@ -72,6 +81,12 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.cyan)
                 }
+                if !card.attacksText.isEmpty {
+                    Text(card.attacksText)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if !card.rulesSummary.isEmpty {
                     Text(card.rulesSummary)
                         .font(.footnote)
@@ -80,16 +95,24 @@ struct ContentView: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                Button("🎲 Наступна") {
+            HStack(spacing: 8) {
+                Button("🎲 Далі") {
                     Task { await loadNextCard() }
                 }
                 .buttonStyle(.borderedProminent)
 
-                Button(isFavorite ? "★ В обраному" : "☆ В обране") {
+                Button(inAppAutoSec == 0 ? "⏱️ Авто" : "⏱️ \(inAppAutoSec)с") {
+                    cycleInAppAutoSwitch()
+                }
+                .buttonStyle(.bordered)
+
+                Button(isFavorite ? "★ Обране" : "☆ В обране") {
                     if let id = currentCard?.id {
                         isFavorite = SharedStore.toggleFavorite(id)
-                        WidgetCenter.shared.reloadAllTimelines()
+                        Task {
+                            await CardDatabaseService.shared.refreshWidgetPool(filter: filter)
+                            WidgetCenter.shared.reloadAllTimelines()
+                        }
                     }
                 }
                 .buttonStyle(.bordered)
@@ -120,7 +143,7 @@ struct ContentView: View {
             TextField("Пошук (напр. пікачу, чарізард)", text: $filter.searchQuery)
                 .textFieldStyle(.roundedBorder)
 
-            Picker("Інтервал автозміни віджета", selection: $filter.switchIntervalMinutes) {
+            Picker("Інтервал автозміни віджета (WidgetKit)", selection: $filter.switchIntervalMinutes) {
                 ForEach(intervals, id: \.self) { m in
                     Text("Кожні \(m) хв").tag(m)
                 }
@@ -131,9 +154,13 @@ struct ContentView: View {
 
             Button("💾 Застосувати до віджетів Home & Lock") {
                 SharedStore.saveFilter(filter)
-                WidgetCenter.shared.reloadAllTimelines()
-                statusMessage = "Фільтр збережено та оновлено у WidgetKit"
-                Task { await loadNextCard() }
+                statusMessage = "Оновлення пулу карток для WidgetKit..."
+                Task {
+                    await CardDatabaseService.shared.refreshWidgetPool(filter: filter)
+                    WidgetCenter.shared.reloadAllTimelines()
+                    statusMessage = "✅ Фільтр збережено та оновлено у WidgetKit"
+                    await loadNextCard()
+                }
             }
             .buttonStyle(.borderedProminent)
             .frame(maxWidth: .infinity)
@@ -180,7 +207,10 @@ struct ContentView: View {
                     CardDatabaseService.shared.deleteLocalSqlite()
                     dataMode = .online
                     statusMessage = "Перемкнуто на онлайн-режим (SQLite видалено)"
-                    WidgetCenter.shared.reloadAllTimelines()
+                    Task {
+                        await CardDatabaseService.shared.refreshWidgetPool(filter: filter)
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                 }
                 .buttonStyle(.bordered)
             }
@@ -229,6 +259,22 @@ struct ContentView: View {
         }
         .padding()
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func cycleInAppAutoSwitch() {
+        autoTask?.cancel()
+        autoTask = nil
+        let idx = quickAutoIntervals.firstIndex(of: inAppAutoSec) ?? 0
+        inAppAutoSec = quickAutoIntervals[(idx + 1) % quickAutoIntervals.count]
+        guard inAppAutoSec > 0 else { return }
+        let sec = inAppAutoSec
+        autoTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(sec) * 1_000_000_000)
+                if Task.isCancelled { break }
+                await loadNextCard()
+            }
+        }
     }
 
     private func loadNextCard() async {

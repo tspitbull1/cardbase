@@ -56,7 +56,8 @@ struct GuppyCardTimelineProvider: TimelineProvider {
                 rarity: "Rare Holo",
                 priceUah: 41000,
                 priceUsd: 1000,
-                rulesSummary: "Покемон-картка українською"
+                rulesSummary: "Покемон-картка українською",
+                attacksText: "⚔️ Вогняний оберт (100)"
             ),
             image: nil,
             showOverlay: true
@@ -64,7 +65,7 @@ struct GuppyCardTimelineProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CardWidgetEntry) -> Void) {
-        let cached = SharedStore.loadCurrentCard()
+        let cached = SharedStore.loadCurrentCard() ?? placeholder(in: context).card
         completion(CardWidgetEntry(date: Date(), card: cached, image: nil, showOverlay: SharedStore.loadFilter().showOverlay))
     }
 
@@ -94,18 +95,51 @@ struct GuppyCardTimelineProvider: TimelineProvider {
     }
 }
 
+private struct GuppyWidgetBackgroundModifier: ViewModifier {
+    let color: Color
+    let isAccessory: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            if isAccessory {
+                content.containerBackground(.clear, for: .widget)
+            } else {
+                content.containerBackground(color, for: .widget)
+            }
+        } else {
+            if isAccessory {
+                content
+            } else {
+                content.background(color)
+            }
+        }
+    }
+}
+
 struct GuppyCardWidgetEntryView: View {
     @Environment(\.widgetFamily) var family
     var entry: CardWidgetEntry
 
+    private let widgetBg = Color(red: 0.06, green: 0.09, blue: 0.16)
+
+    private var isAccessory: Bool {
+        family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline
+    }
+
     var body: some View {
+        contentView
+            .modifier(GuppyWidgetBackgroundModifier(color: widgetBg, isAccessory: isAccessory))
+    }
+
+    @ViewBuilder
+    private var contentView: some View {
         switch family {
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 2) {
                     Text("🃏").font(.caption)
-                    Text(entry.card?.hp.isEmpty == false && entry.card?.hp != "0" ? "\(entry.card!.hp)" : "TCG")
+                    Text(entry.card?.cleanHp.isEmpty == false ? "\(entry.card!.cleanHp)" : "TCG")
                         .font(.caption2.bold())
                 }
             }
@@ -123,12 +157,17 @@ struct GuppyCardWidgetEntryView: View {
             Text("🃏 \(entry.card?.displayTitle ?? "GuppyCard")")
         case .systemSmall:
             ZStack(alignment: .bottom) {
-                Color(red: 0.06, green: 0.09, blue: 0.16)
                 if let img = entry.image {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFit()
-                        .padding(4)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .padding(2)
+                } else {
+                    Text("🃏\n\(entry.card?.displayTitle ?? "GuppyCard")")
+                        .font(.caption.bold())
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
                 }
                 if entry.showOverlay, let card = entry.card {
                     Text(card.displayTitle)
@@ -137,10 +176,57 @@ struct GuppyCardWidgetEntryView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 3)
-                        .background(Color.black.opacity(0.72))
+                        .padding(.horizontal, 6)
+                        .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
                 }
             }
+        case .systemLarge:
+            // Portrait vertical layout (same lesson as Android widget_expanded_portrait.xml: big card on top, info below)
+            VStack(spacing: 8) {
+                if let img = entry.image {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 215)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.card?.displayTitle ?? "GuppyCard")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if let sub = entry.card?.subtitleLine, !sub.isEmpty {
+                                Text(sub)
+                                    .font(.caption2)
+                                    .foregroundStyle(.cyan)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        if #available(iOS 17.0, *) {
+                            Button(intent: NextCardWidgetIntent()) {
+                                Text("🎲 Далі")
+                                    .font(.caption2.bold())
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    let detailText = (entry.card?.attacksText.isEmpty == false ? entry.card!.attacksText : entry.card?.rulesSummary) ?? ""
+                    if !detailText.isEmpty {
+                        Text(detailText)
+                            .font(.caption2)
+                            .foregroundStyle(.gray)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(8)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            }
         default:
+            // .systemMedium — horizontal split (card left, info + button right)
             HStack(spacing: 10) {
                 if let img = entry.image {
                     Image(uiImage: img)
@@ -159,12 +245,6 @@ struct GuppyCardWidgetEntryView: View {
                             .foregroundStyle(.cyan)
                             .lineLimit(2)
                     }
-                    if family == .systemLarge, let rules = entry.card?.rulesSummary, !rules.isEmpty {
-                        Text(rules)
-                            .font(.caption2)
-                            .foregroundStyle(.gray)
-                            .lineLimit(6)
-                    }
                     Spacer(minLength: 0)
                     if #available(iOS 17.0, *) {
                         Button(intent: NextCardWidgetIntent()) {
@@ -175,8 +255,6 @@ struct GuppyCardWidgetEntryView: View {
                     }
                 }
             }
-            .padding(10)
-            .background(Color(red: 0.06, green: 0.09, blue: 0.16))
         }
     }
 }
