@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var imageCache: ImageCacheManager
 
     private var currentCard: CardRecord? = null
+    private var loadGeneration = 0
     private var inAppAutoSec = 0
     private val inAppCycle = listOf(0, 1, 2, 5, 10)
     private val autoRunnable = object : Runnable {
@@ -436,6 +437,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadCard(specificId: String?) {
+        val gen = ++loadGeneration
         val cfg = readUiFilter()
         tvCardTitle.text = "⏳ Завантаження..."
         uiScope.launch {
@@ -452,6 +454,7 @@ class MainActivity : AppCompatActivity() {
                     null to null
                 }
             }
+            if (gen != loadGeneration) return@launch
             val (card, bmp) = result
             if (card != null) {
                 currentCard = card
@@ -463,6 +466,9 @@ class MainActivity : AppCompatActivity() {
                 if (bmp != null) ivCard.setImageBitmap(bmp)
                 else ivCard.setImageResource(R.mipmap.ic_launcher)
             } else {
+                currentCard = null
+                btnFav.text = "☆ Обране"
+                ivCard.setImageResource(R.mipmap.ic_launcher)
                 tvCardTitle.text = "Карток за фільтром не знайдено"
                 tvCardMeta.text = "Перевірте фільтр або підключення до інтернету"
                 tvCardBody.text = ""

@@ -428,7 +428,9 @@
           }
           if (b2) {
             b2.href = ipa.browser_download_url;
-            b2.innerHTML = `<span class="code-pill">${ipa.name}</span>`;
+            const pill = b2.querySelector(".code-pill");
+            if (pill) pill.textContent = ipa.name;
+            else b2.textContent = ipa.name;
           }
         } catch {}
       })();

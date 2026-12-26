@@ -7,7 +7,9 @@ struct ContentView: View {
     @State private var cardImage: UIImage?
     @State private var filter: FilterConfig = SharedStore.loadFilter()
     @State private var dataMode: CardDataMode = SharedStore.loadDataMode()
-    @State private var isLoading = false
+    @State private var isLoadingCard = false
+    @State private var isDownloadingDb = false
+    @State private var loadGeneration = 0
     @State private var statusMessage = ""
     @State private var isFavorite = false
     @State private var inAppAutoSec = 0
@@ -65,11 +67,32 @@ struct ContentView: View {
                     .onTapGesture {
                         Task { await loadNextCard() }
                     }
-            } else {
+            } else if isLoadingCard {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(Color.white.opacity(0.06))
                     .frame(height: 280)
                     .overlay(ProgressView("Завантаження картки..."))
+            } else {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.white.opacity(0.06))
+                    .frame(height: 280)
+                    .overlay(
+                        VStack(spacing: 8) {
+                            Text("🃏")
+                                .font(.largeTitle)
+                            Text(currentCard?.displayTitle ?? "Карток не знайдено")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                            Text("Натисніть, щоб показати наступну")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding()
+                    )
+                    .onTapGesture {
+                        Task { await loadNextCard() }
+                    }
             }
 
             if let card = currentCard {
@@ -87,8 +110,9 @@ struct ContentView: View {
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !card.rulesSummary.isEmpty {
-                    Text(card.rulesSummary)
+                let cleanedRules = card.cleanRulesSummary
+                if !cleanedRules.isEmpty {
+                    Text(cleanedRules)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,6 +166,10 @@ struct ContentView: View {
 
             TextField("Пошук (напр. пікачу, чарізард)", text: $filter.searchQuery)
                 .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    SharedStore.saveFilter(filter)
+                    Task { await loadNextCard() }
+                }
 
             Picker("Інтервал автозміни віджета (WidgetKit)", selection: $filter.switchIntervalMinutes) {
                 ForEach(intervals, id: \.self) { m in
@@ -187,7 +215,7 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 Button("⬇️ Скачати SQLite (7.8 МБ)") {
                     Task {
-                        isLoading = true
+                        isDownloadingDb = true
                         statusMessage = "Завантаження guppylm_cards.db.gz..."
                         do {
                             let bytes = try await CardDatabaseService.shared.downloadLocalSqlite()
@@ -197,11 +225,11 @@ struct ContentView: View {
                         } catch {
                             statusMessage = "❌ Помилка: \(error.localizedDescription)"
                         }
-                        isLoading = false
+                        isDownloadingDb = false
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLoading)
+                .disabled(isDownloadingDb)
 
                 Button("🌐 Онлайн") {
                     CardDatabaseService.shared.deleteLocalSqlite()
@@ -278,12 +306,27 @@ struct ContentView: View {
     }
 
     private func loadNextCard() async {
-        isLoading = true
-        defer { isLoading = false }
+        loadGeneration += 1
+        let gen = loadGeneration
+        isLoadingCard = true
+        defer {
+            if gen == loadGeneration {
+                isLoadingCard = false
+            }
+        }
         if let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: currentCard?.id) {
+            guard gen == loadGeneration else { return }
             currentCard = card
             isFavorite = SharedStore.loadFavorites().contains(card.id)
-            cardImage = await CardDatabaseService.shared.loadCardImage(cardId: card.id, maxPixelSize: 640)
+            let img = await CardDatabaseService.shared.loadCardImage(cardId: card.id, maxPixelSize: 640)
+            guard gen == loadGeneration else { return }
+            cardImage = img
+        } else {
+            guard gen == loadGeneration else { return }
+            currentCard = nil
+            cardImage = nil
+            isFavorite = false
+            statusMessage = "Карток за цим фільтром не знайдено"
         }
     }
 

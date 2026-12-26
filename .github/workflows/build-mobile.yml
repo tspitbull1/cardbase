@@ -11,6 +11,17 @@ on:
       - 'index.html'
       - '.github/workflows/build-mobile.yml'
   workflow_dispatch:
+    inputs:
+      ios_runner:
+        description: 'GitHub Actions macOS runner for iOS build'
+        required: false
+        type: choice
+        default: 'macos-15'
+        options:
+          - macos-15
+          - macos-26-intel
+          - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: write
@@ -18,8 +29,56 @@ permissions:
   attestations: write
 
 jobs:
+  changes:
+    name: Detect changed mobile targets
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect Android and iOS changes
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "workflow_dispatch: building all mobile targets"
+            exit 0
+          fi
+
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "No parent commit found: building all mobile targets"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only HEAD~1 HEAD)
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          ANDROID="false"
+          IOS="false"
+          if echo "$CHANGED" | grep -Eq '^(mobile/ios-native/|\.github/workflows/build-mobile\.yml$)'; then
+            IOS="true"
+          fi
+          if echo "$CHANGED" | grep -Eq '^(mobile/android-native/|mobile/tauri-android-extras/|src/|src-tauri/|vite\.config\.ts$|index\.html$|\.github/workflows/build-mobile\.yml$)'; then
+            ANDROID="true"
+          fi
+
+          echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "ios=$IOS" >> "$GITHUB_OUTPUT"
+          echo "Detected targets -> android=$ANDROID ios=$IOS"
+
   android-native:
     name: Variant B — Android Native Kotlin (APK + Widget + Live Wallpaper)
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -114,6 +173,8 @@ jobs:
 
   android-tauri:
     name: Variant A — Android Tauri v2 (3D PixiJS + Deck Builder + Widget + Wallpaper)
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -257,12 +318,18 @@ jobs:
 
   ios-native:
     name: iOS Native SwiftUI + WidgetKit (Home & Lock Screen + Shortcuts)
-    runs-on: macos-latest
+    needs: [changes]
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: ${{ inputs.ios_runner || 'macos-15' }}
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: brew install xcodegen
 
       - name: Generate Xcode project
@@ -285,7 +352,19 @@ jobs:
           ')
           echo "Using iOS Simulator UDID: $SIM_UDID"
           xcrun simctl boot "$SIM_UDID" || true
-          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcrun simctl bootstatus "$SIM_UDID" -b &
+          BOOT_PID=$!
+          WAITED=0
+          while kill -0 "$BOOT_PID" 2>/dev/null; do
+            if [ "$WAITED" -ge 120 ]; then
+              echo "::warning::simctl bootstatus stalled after 120s, terminating waiter and proceeding"
+              kill -9 "$BOOT_PID" 2>/dev/null || true
+              break
+            fi
+            sleep 2
+            WAITED=$((WAITED + 2))
+          done
+          wait "$BOOT_PID" 2>/dev/null || true
 
           # 1. Run XCTests on live iOS Simulator
           xcodebuild \
@@ -385,7 +464,8 @@ jobs:
 
   android-emulator-test:
     name: Emulator QA — Android 14 (API 34 KVM) Native + Tauri
-    needs: [android-native]
+    needs: [changes, android-native]
+    if: needs.changes.outputs.android == 'true' && needs.android-native.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

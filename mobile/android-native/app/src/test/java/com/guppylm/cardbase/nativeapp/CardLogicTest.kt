@@ -92,4 +92,47 @@ class CardLogicTest {
         assertTrue(whereFav.contains("id IN (?,?)"))
         assertEquals(2, argsFav.size)
     }
+
+    @Test
+    fun testNoScanAndDirectTcgdexSets() {
+        assertTrue(TcgdexUrlResolver.buildCandidateUrls("me55c-1").isEmpty())
+        assertTrue(TcgdexUrlResolver.buildCandidateUrls("mcd14-1").isEmpty())
+
+        val me55 = TcgdexUrlResolver.buildCandidateUrls("me55-1")
+        assertEquals(listOf("https://assets.tcgdex.net/en/me/30th/001/high.webp"), me55)
+
+        val me3 = TcgdexUrlResolver.buildCandidateUrls("me3-12")
+        assertEquals(listOf("https://assets.tcgdex.net/en/me/me03/012/high.webp"), me3)
+    }
+
+    @Test
+    fun testCardRecordBodyTextDeduplicatesAttacks() {
+        val regigigas = com.guppylm.cardbase.nativeapp.data.CardRecord(
+            id = "dp6-15",
+            nameEn = "Regigigas",
+            nameUk = "Регігігас",
+            supertype = "Покемон",
+            element = "Безбарвний",
+            hp = "120",
+            setNameUa = "Пробудження Легенд",
+            cardNumber = "15",
+            rarity = "Rare",
+            seasonEra = "DP",
+            priceUah = 656.0,
+            priceUsd = 16.0,
+            rulesSummary = "Покемон: Регігігас (HP: 120, Тип: Colorless). [Поке-здібність: Повільний старт] Не може атакувати. Атака [Стискаючий Хват] (Шкода: 120): 40 замість 120.",
+            attacksText = "⚔️ Стискаючий Хват (120): 40 замість 120."
+        )
+        assertFalse(regigigas.bodyText.contains("Атака ["))
+        assertFalse(regigigas.bodyText.contains("HP: 120"))
+        assertTrue(regigigas.bodyText.contains("[Поке-здібність: Повільний старт]"))
+
+        val trainer = regigigas.copy(
+            id = "xy6-107",
+            supertype = "Тренер",
+            rulesSummary = "Покемон: Валлі. Шукай у колоді еволюцію.",
+            attacksText = ""
+        )
+        assertEquals("Шукай у колоді еволюцію.", trainer.bodyText)
+    }
 }

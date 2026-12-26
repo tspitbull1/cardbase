@@ -100,15 +100,36 @@ pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
     }
 }
 
+pub fn is_no_scan_set(set_code: &str) -> bool {
+    matches!(
+        set_code.trim().to_lowercase().as_str(),
+        "me55c" | "mcd14" | "mcd15" | "mcd17" | "mcd18"
+    )
+}
+
+pub fn direct_tcgdex_set(set_code: &str) -> Option<(&'static str, &'static str)> {
+    match set_code.trim().to_lowercase().as_str() {
+        "me2pt5" => Some(("me", "me02.5")),
+        "me3" => Some(("me", "me03")),
+        "me4" => Some(("me", "me04")),
+        "me5" => Some(("me", "me05")),
+        "me6" => Some(("me", "me06")),
+        "me55" => Some(("me", "30th")),
+        _ => None,
+    }
+}
+
 pub fn build_tcgdex_image_candidates(set_code: &str, card_num: &str) -> Vec<String> {
     let raw_set = set_code.trim().to_lowercase();
     let raw_num = card_num.split('/').next().unwrap_or("").trim();
-    if raw_set.is_empty() || raw_num.is_empty() {
+    if raw_set.is_empty() || raw_num.is_empty() || is_no_scan_set(&raw_set) {
         return Vec::new();
     }
 
     let mut set_pairs: Vec<(&'static str, String)> = Vec::new();
-    if raw_set == "rsv10pt5" {
+    if let Some((serie, t_set)) = direct_tcgdex_set(&raw_set) {
+        set_pairs.push((serie, t_set.to_string()));
+    } else if raw_set == "rsv10pt5" {
         set_pairs.push(("sv", "sv10.5w".to_string()));
         set_pairs.push(("sv", "sv10.5b".to_string()));
     } else if raw_set == "zsv10pt5" {
@@ -287,6 +308,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
             let Some((s_part, n_part)) = extract_set_and_num(&id, &set_id, &card_num) else {
                 continue;
             };
+            if is_no_scan_set(&s_part) {
+                continue;
+            }
 
             let permit = match Arc::clone(&semaphore).acquire_owned().await {
                 Ok(p) => p,
@@ -307,17 +331,22 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                     return;
                 }
 
-                let mut candidates = vec![format!(
-                    "https://images.pokemontcg.io/{}/{}{}",
-                    s_part, n_part, suffix
-                )];
-                if hd {
+                let mut candidates = Vec::new();
+                if direct_tcgdex_set(&s_part).is_some() {
+                    candidates.extend(build_tcgdex_image_candidates(&s_part, &n_part));
+                } else {
                     candidates.push(format!(
-                        "https://images.pokemontcg.io/{}/{}.png",
-                        s_part, n_part
+                        "https://images.pokemontcg.io/{}/{}{}",
+                        s_part, n_part, suffix
                     ));
+                    if hd {
+                        candidates.push(format!(
+                            "https://images.pokemontcg.io/{}/{}.png",
+                            s_part, n_part
+                        ));
+                    }
+                    candidates.extend(build_tcgdex_image_candidates(&s_part, &n_part));
                 }
-                candidates.extend(build_tcgdex_image_candidates(&s_part, &n_part));
 
                 if let Ok(mut s) = LAST_STATUS.lock() {
                     *s = format!("Завантаження (4x): {}", id_cl);
