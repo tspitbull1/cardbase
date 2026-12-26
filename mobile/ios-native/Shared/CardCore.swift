@@ -78,6 +78,31 @@ public struct CardRecord: Codable, Identifiable, Equatable {
         if priceUah > 0 { parts.append("\(Int(priceUah)) ₴") }
         return parts.joined(separator: " • ")
     }
+
+    public var cleanRulesSummary: String {
+        var s = rulesSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        if !attacksText.isEmpty {
+            s = s.replacingOccurrences(
+                of: "^Покемон:\\s*[^.]+?\\([^)]*HP:[^)]*\\)\\.?\\s*",
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            s = s.replacingOccurrences(
+                of: "Атака\\s*\\[[^\\]]+\\][\\s\\S]*$",
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            s = s.trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
+        } else if supertype == "Тренер" || supertype == "Trainer" || supertype == "Енергія" || supertype == "Energy" {
+            s = s.replacingOccurrences(
+                of: "^Покемон:\\s*[^.]+?\\.\\s*",
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return s
+    }
 }
 
 public struct FilterConfig: Codable, Equatable {
@@ -323,6 +348,17 @@ public enum CardCatalogParser {
 }
 
 public enum TcgdexUrlResolver {
+    private static let noScanSets: Set<String> = ["me55c", "mcd14", "mcd15", "mcd17", "mcd18"]
+
+    private static let tcgdexDirectSets: [String: (String, String)] = [
+        "me2pt5": ("me", "me02.5"),
+        "me3": ("me", "me03"),
+        "me4": ("me", "me04"),
+        "me5": ("me", "me05"),
+        "me6": ("me", "me06"),
+        "me55": ("me", "30th")
+    ]
+
     private static let prefixes: [(String, String)] = [
         ("swsh", "swsh"), ("hgss", "hgss"), ("ecard", "ecard"), ("base", "base"),
         ("gym", "gym"), ("neo", "neo"), ("sm", "sm"), ("xy", "xy"),
@@ -336,18 +372,39 @@ public enum TcgdexUrlResolver {
         let rawNum = String(trimmed[trimmed.index(after: dash)...]).components(separatedBy: "/").first ?? ""
         guard !rawSet.isEmpty, !rawNum.isEmpty else { return [] }
 
+        let lowSet = rawSet.lowercased()
+        if noScanSets.contains(lowSet) {
+            return []
+        }
+
+        var nums: [String] = []
+        if Int(rawNum) != nil && rawNum.count < 3 {
+            nums.append(String(repeating: "0", count: 3 - rawNum.count) + rawNum)
+        }
+        nums.append(rawNum)
+
+        if let direct = tcgdexDirectSets[lowSet] {
+            var directList: [String] = []
+            for n in nums {
+                directList.append("https://assets.tcgdex.net/en/\(direct.0)/\(direct.1)/\(n)/high.webp")
+                directList.append("https://assets.tcgdex.net/en/\(direct.0)/\(direct.1)/\(n)/high.png")
+            }
+            return directList.compactMap { URL(string: $0) }
+        }
+
         var list: [String] = []
         if preferHiRes {
             list.append("https://images.pokemontcg.io/\(rawSet)/\(rawNum)_hires.png")
         }
         list.append("https://images.pokemontcg.io/\(rawSet)/\(rawNum).png")
 
-        let lowSet = rawSet.lowercased()
         var setPairs: [(String, String)] = []
         if lowSet == "rsv10pt5" {
             setPairs = [("sv", "sv10.5w"), ("sv", "sv10.5b")]
         } else if lowSet == "zsv10pt5" {
             setPairs = [("sv", "sv10.5b"), ("sv", "sv10.5w")]
+        } else if lowSet == "me55" {
+            setPairs = [("me", "30th")]
         } else if lowSet.hasPrefix("me") {
             let rest = String(lowSet.dropFirst(2)).replacingOccurrences(of: "pt", with: ".")
             let first = rest.components(separatedBy: ".").first ?? ""
@@ -365,12 +422,6 @@ public enum TcgdexUrlResolver {
                 break
             }
         }
-
-        var nums: [String] = []
-        if Int(rawNum) != nil && rawNum.count < 3 {
-            nums.append(String(repeating: "0", count: 3 - rawNum.count) + rawNum)
-        }
-        nums.append(rawNum)
 
         for (serie, tSet) in setPairs {
             for n in nums {
@@ -400,7 +451,7 @@ public enum GzipDecompressor {
         let chunkSize = 65536
         var buffer = [UInt8](repeating: 0, count: chunkSize)
 
-        try data.withUnsafeBytes { rawBuf in
+        data.withUnsafeBytes { rawBuf in
             guard let basePtr = rawBuf.bindMemory(to: Bytef.self).baseAddress else { return }
             stream.next_in = UnsafeMutablePointer<Bytef>(mutating: basePtr)
             stream.avail_in = uInt(data.count)
@@ -429,8 +480,22 @@ public final class CardDatabaseService {
     public static let shared = CardDatabaseService()
     private static let onlineURL = URL(string: "https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=2026-12-21-v2")!
     private static let sqliteGzURL = URL(string: "https://raw.githubusercontent.com/tspitbull1/cardbase/main/src-tauri/resources/guppylm_cards.db.gz")!
+    private static let maxImageCacheBytes: Int64 = 100 * 1024 * 1024
 
+    private let memoryLock = NSLock()
     private var onlineMemoryCache: [CardRecord]?
+
+    private func getCachedCatalog() -> [CardRecord]? {
+        memoryLock.lock()
+        defer { memoryLock.unlock() }
+        return onlineMemoryCache
+    }
+
+    private func setCachedCatalog(_ cards: [CardRecord]) {
+        memoryLock.lock()
+        defer { memoryLock.unlock() }
+        onlineMemoryCache = cards
+    }
 
     public var isLocalSqliteInstalled: Bool {
         let attrs = try? FileManager.default.attributesOfItem(atPath: SharedPaths.localSqliteURL.path)
@@ -479,11 +544,11 @@ public final class CardDatabaseService {
         }
     }
 
-    public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil) async -> CardRecord? {
+    public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil, persistCurrent: Bool = true) async -> CardRecord? {
         // 1. Offline SQLite works safely in BOTH Main App and 30 MB WidgetKit extension (<2 MB RAM).
         if SharedStore.loadDataMode() == .offlineSQLite && isLocalSqliteInstalled {
             if let card = querySqliteRandom(at: SharedPaths.localSqliteURL.path, filter: filter, favorites: SharedStore.loadFavorites(), excludeId: excludeId) {
-                SharedStore.saveCurrentCard(card)
+                if persistCurrent { SharedStore.saveCurrentCard(card) }
                 return card
             }
         }
@@ -496,7 +561,7 @@ public final class CardDatabaseService {
             let source = matching.isEmpty ? cachedPool : matching
             let pool = (excludeId != nil && source.count > 1) ? source.filter { $0.id != excludeId } : source
             if let picked = pool.randomElement() {
-                SharedStore.saveCurrentCard(picked)
+                if persistCurrent { SharedStore.saveCurrentCard(picked) }
                 return picked
             }
             return SharedStore.loadCurrentCard()
@@ -512,7 +577,7 @@ public final class CardDatabaseService {
                 }
                 let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
                 if let picked = pool.randomElement() {
-                    SharedStore.saveCurrentCard(picked)
+                    if persistCurrent { SharedStore.saveCurrentCard(picked) }
                     return picked
                 }
             }
@@ -534,7 +599,7 @@ public final class CardDatabaseService {
     }
 
     public func loadOnlineCatalog(forceRefresh: Bool = false) async throws -> [CardRecord] {
-        if !forceRefresh, let cached = onlineMemoryCache, !cached.isEmpty {
+        if !forceRefresh, let cached = getCachedCatalog(), !cached.isEmpty {
             return cached
         }
         let diskExists = !forceRefresh && FileManager.default.fileExists(atPath: SharedPaths.onlineCatalogGzURL.path)
@@ -552,7 +617,7 @@ public final class CardDatabaseService {
                 let jsonData = try GzipDecompressor.gunzip(gzData)
                 return try CardCatalogParser.decodeCatalogJSON(jsonData)
             }
-            onlineMemoryCache = cards
+            setCachedCatalog(cards)
             return cards
         } catch {
             // Auto-recover once if cached .gz was truncated/corrupted (parity with Android CardRepository)
@@ -563,7 +628,7 @@ public final class CardDatabaseService {
                     let jsonData = try GzipDecompressor.gunzip(freshGz)
                     return try CardCatalogParser.decodeCatalogJSON(jsonData)
                 }
-                onlineMemoryCache = cards
+                setCachedCatalog(cards)
                 return cards
             }
             throw error
@@ -688,11 +753,19 @@ public final class CardDatabaseService {
         }
     }
 
+    public func loadCachedCardImage(cardId: String, maxPixelSize: CGFloat = 340) -> UIImage? {
+        let safe = cardId.replacingOccurrences(of: "/", with: "_")
+        let cachedURL = SharedPaths.imageCacheDir.appendingPathComponent("\(safe).img")
+        guard FileManager.default.fileExists(atPath: cachedURL.path) else { return nil }
+        return Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize)
+    }
+
     public func loadCardImage(cardId: String, maxPixelSize: CGFloat = 520) async -> UIImage? {
         let safe = cardId.replacingOccurrences(of: "/", with: "_")
         let cachedURL = SharedPaths.imageCacheDir.appendingPathComponent("\(safe).img")
         if FileManager.default.fileExists(atPath: cachedURL.path),
            let img = Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize) {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cachedURL.path)
             return img
         }
         for url in TcgdexUrlResolver.candidateUrls(for: cardId, preferHiRes: maxPixelSize >= 500) {
@@ -702,12 +775,38 @@ public final class CardDatabaseService {
                data.count > 512 {
                 try? data.write(to: cachedURL, options: .atomic)
                 SharedPaths.excludeFromBackup(cachedURL)
+                trimImageCacheIfNeeded()
                 if let img = Self.downsampledImage(at: cachedURL, maxPixelSize: maxPixelSize) {
                     return img
                 }
             }
         }
         return nil
+    }
+
+    private func trimImageCacheIfNeeded() {
+        let fm = FileManager.default
+        let dir = SharedPaths.imageCacheDir
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
+            return
+        }
+        var items: [(url: URL, size: Int64, date: Date)] = []
+        var total: Int64 = 0
+        for u in urls where u.pathExtension == "img" {
+            let vals = try? u.resourceValues(forKeys: Set(keys))
+            let sz = Int64(vals?.fileSize ?? 0)
+            let dt = vals?.contentModificationDate ?? Date.distantPast
+            items.append((u, sz, dt))
+            total += sz
+        }
+        guard total > Self.maxImageCacheBytes else { return }
+        let targetBytes: Int64 = 80 * 1024 * 1024
+        for entry in items.sorted(by: { $0.date < $1.date }) {
+            try? fm.removeItem(at: entry.url)
+            total -= entry.size
+            if total <= targetBytes { break }
+        }
     }
 
     public static func downsampledImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {

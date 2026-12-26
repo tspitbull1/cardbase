@@ -1,4 +1,4 @@
-const CACHE_NAME = 'guppycard-pwa-v5';
+const CACHE_NAME = 'guppycard-pwa-v6';
 const IMG_CACHE_NAME = 'guppycard-images-v1';
 const MAX_IMG_CACHE_ENTRIES = 120;
 
@@ -33,6 +33,13 @@ self.addEventListener('fetch', (e) => {
 
   const url = new URL(e.request.url);
   const isSameOrigin = url.origin === self.location.origin;
+  const isCardImageCdn =
+    url.hostname === 'images.pokemontcg.io' || url.hostname === 'assets.tcgdex.net';
+
+  if (!isSameOrigin && !isCardImageCdn) {
+    return;
+  }
+
   const isCatalogArchive =
     isSameOrigin &&
     (url.pathname.endsWith('cards_web.json.gz') || url.pathname.endsWith('cards_web.json'));
@@ -52,7 +59,7 @@ self.addEventListener('fetch', (e) => {
           }
           return resp;
         })
-        .catch(() => caches.match(e.request))
+        .catch(() => caches.match(e.request).then((cached) => cached || new Response('', { status: 503 })))
     );
     return;
   }
@@ -62,20 +69,19 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       caches.match(e.request).then((cached) => {
         if (cached) return cached;
-        return fetch(e.request).then((resp) => {
-          if (resp && resp.status === 200) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
-          }
-          return resp;
-        });
+        return fetch(e.request)
+          .then((resp) => {
+            if (resp && resp.status === 200) {
+              const clone = resp.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
+            }
+            return resp;
+          })
+          .catch(() => new Response('', { status: 503 }));
       })
     );
     return;
   }
-
-  const isCardImageCdn =
-    url.hostname === 'images.pokemontcg.io' || url.hostname === 'assets.tcgdex.net';
 
   if (isCardImageCdn) {
     // Cache-first із лімітом 120 зображень (щоб не роздувати сховище та миттєво віддавати вже бачені картки)
@@ -83,13 +89,15 @@ self.addEventListener('fetch', (e) => {
       caches.open(IMG_CACHE_NAME).then((cache) =>
         cache.match(e.request).then((cached) => {
           if (cached) return cached;
-          return fetch(e.request).then((resp) => {
-            if (resp && resp.status === 200) {
-              const clone = resp.clone();
-              cache.put(e.request, clone).then(trimImageCache);
-            }
-            return resp;
-          });
+          return fetch(e.request)
+            .then((resp) => {
+              if (resp && resp.status === 200) {
+                const clone = resp.clone();
+                cache.put(e.request, clone).then(trimImageCache);
+              }
+              return resp;
+            })
+            .catch(() => new Response('', { status: 503 }));
         })
       )
     );
@@ -107,7 +115,7 @@ self.addEventListener('fetch', (e) => {
           }
           return resp;
         })
-        .catch(() => cached);
+        .catch(() => cached || new Response('', { status: 503 }));
       return cached || fetched;
     })
   );

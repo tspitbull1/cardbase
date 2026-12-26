@@ -110,4 +110,55 @@ final class CardCoreTests: XCTestCase {
         XCTAssertEqual(found?.id, "base1-58")
         XCTAssertEqual(found?.nameUk, "Пікачу")
     }
+
+    func testNoScanAndDirectTcgdexSets() {
+        XCTAssertTrue(TcgdexUrlResolver.candidateUrls(for: "me55c-1").isEmpty)
+        XCTAssertTrue(TcgdexUrlResolver.candidateUrls(for: "mcd14-1").isEmpty)
+
+        let me55 = TcgdexUrlResolver.candidateUrls(for: "me55-1").map(\.absoluteString)
+        XCTAssertEqual(me55.first, "https://assets.tcgdex.net/en/me/30th/001/high.webp")
+        XCTAssertFalse(me55.contains { $0.contains("pokemontcg.io") })
+
+        let me25 = TcgdexUrlResolver.candidateUrls(for: "me2pt5-12").map(\.absoluteString)
+        XCTAssertEqual(me25.first, "https://assets.tcgdex.net/en/me/me02.5/012/high.webp")
+        XCTAssertFalse(me25.contains { $0.contains("pokemontcg.io") })
+    }
+
+    func testCleanRulesSummaryDeduplicatesAttacks() {
+        let pokemon = CardRecord(
+            id: "dp6-15",
+            nameEn: "Regigigas",
+            nameUk: "Регігігас",
+            supertype: "Покемон",
+            element: "Безбарвний",
+            hp: "120",
+            setNameUa: "Пробудження Легенд",
+            cardNumber: "15",
+            rarity: "Rare",
+            priceUah: 656,
+            priceUsd: 16,
+            rulesSummary: "Покемон: Регігігас (HP: 120, Тип: Colorless). [Поке-здібність: Повільний старт] Не може атакувати. Атака [Стискаючий Хват] (Шкода: 120): 40 замість 120.",
+            attacksText: "⚔️ Стискаючий Хват (120): 40 замість 120."
+        )
+        XCTAssertEqual(pokemon.cleanRulesSummary, "[Поке-здібність: Повільний старт] Не може атакувати")
+        XCTAssertFalse(pokemon.cleanRulesSummary.contains("Атака ["))
+        XCTAssertFalse(pokemon.cleanRulesSummary.contains("HP: 120"))
+
+        let trainer = CardRecord(
+            id: "xy6-107",
+            nameEn: "Wally",
+            nameUk: "Валлі",
+            supertype: "Тренер",
+            element: "Тренер",
+            hp: "",
+            setNameUa: "Ревучі небеса",
+            cardNumber: "107",
+            rarity: "Ultra Rare",
+            priceUah: 698,
+            priceUsd: 17,
+            rulesSummary: "Покемон: Валлі. Шукай у колоді еволюцію.",
+            attacksText: ""
+        )
+        XCTAssertEqual(trainer.cleanRulesSummary, "Шукай у колоді еволюцію.")
+    }
 }

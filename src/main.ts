@@ -57,15 +57,6 @@ async function initGuppyViewer() {
   });
   document.getElementById("btn-close")?.addEventListener("click", () => appWindow.close());
 
-  document.getElementById("btn-about-project")?.addEventListener("click", async () => {
-    try {
-      await invoke("open_external_url", { url: "https://github.com/tspitbull1/cardbase" });
-    } catch {
-      window.open("https://github.com/tspitbull1/cardbase", "_blank");
-    }
-  });
-
-
   // Керування кнопкою-колодкою "Поверх усіх вікон" (Always-on-Top)
   const initAlwaysOnTopPin = async () => {
     if (!isDesktopTauri) return;
@@ -324,7 +315,7 @@ async function initGuppyViewer() {
       // Якщо плашка впирається в низ вікна Tauri — автоматично розширюємо вікно вниз
       const neededWinH = Math.round(panel.getBoundingClientRect().top + newH + 14);
       const neededWinW = resizingMode === "both" ? Math.max(window.innerWidth, (manualOverlayW || 340) + 24) : window.innerWidth;
-      if (isTauriEnv && (neededWinH > window.innerHeight || neededWinW > window.innerWidth)) {
+      if (isDesktopTauri && (neededWinH > window.innerHeight || neededWinW > window.innerWidth)) {
         try {
           const maxScreenH = Math.min(1000, (window.screen?.availHeight || 960) - 30);
           const maxScreenW = Math.min(1000, (window.screen?.availWidth || 1280) - 30);
@@ -348,7 +339,6 @@ async function initGuppyViewer() {
   const resetToCenter = () => {
     const viewportW = Math.round(window.visualViewport?.width || window.innerWidth);
     const viewportH = Math.round(window.visualViewport?.height || window.innerHeight);
-    app.renderer.resize(window.innerWidth, window.innerHeight);
     const zoom = (window as any).currentCardZoom || 1.0;
 
     const hudEl = document.getElementById("hud-shell");
@@ -373,6 +363,7 @@ async function initGuppyViewer() {
     const heightScale = availH / CARD_H;
     const baseScale = Math.max(0.30, Math.min(widthScale, heightScale, 0.72));
     let finalScale = baseScale * zoom;
+    let targetCanvasH = window.innerHeight;
 
     // У звичайному 1-екранному режимі (📜 Текст) при великому зумі лишаємо місце під прокручувану плашку без накладання
     if (!isDesktopTauri && textVisible && !isExpandedWeb) {
@@ -380,17 +371,18 @@ async function initGuppyViewer() {
       const maxScaleByHeight = maxCardHWithText / CARD_H;
       const maxScaleByWidth = (viewportW - 12) / CARD_W;
       finalScale = Math.min(finalScale, Math.max(baseScale, Math.min(maxScaleByHeight, maxScaleByWidth)));
+      container.style.height = "";
     } else if (isExpandedWeb) {
       // У повноекранному режимі 🔒 Текст картка може масштабуватися по ширині екрана, а текст просто зсувається нижче по сторінці
       const maxScaleByWidth = (viewportW - 12) / CARD_W;
       finalScale = Math.min(finalScale, Math.max(baseScale, maxScaleByWidth));
-      const neededCanvasH = Math.max(window.innerHeight, Math.ceil(topOffset + CARD_H * finalScale + 24));
-      app.renderer.resize(window.innerWidth, neededCanvasH);
-      container.style.height = `${neededCanvasH}px`;
+      targetCanvasH = Math.max(window.innerHeight, Math.ceil(topOffset + CARD_H * finalScale + 24));
+      container.style.height = `${targetCanvasH}px`;
     } else {
       container.style.height = "";
     }
 
+    app.renderer.resize(window.innerWidth, targetCanvasH);
     cardRoot.scale.set(finalScale);
     cardRoot.x = viewportW / 2;
     cardRoot.y = topOffset + (CARD_H * finalScale) / 2;
@@ -405,7 +397,6 @@ async function initGuppyViewer() {
 
   let currentCard: any = null;
   let isFlipped = false;
-  let isFlipping = false;
 
   const tcgdexApiCache = new Map<string, string | null>();
   const noScanSets = new Set<string>(["me55c", "mcd14", "mcd15", "mcd17", "mcd18"]);
@@ -870,7 +861,7 @@ async function initGuppyViewer() {
         const btn = document.getElementById("trans-zoom-btn");
         if (btn) btn.innerText = `🔍 ${pct}%`;
         (async () => {
-          if (isTauriEnv) {
+          if (isDesktopTauri) {
             try {
               if (!(window as any).__baseWinSize) {
                 (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
@@ -1399,7 +1390,7 @@ async function initGuppyViewer() {
         btn.classList.remove("is-pinned");
         btn.title = "Режим 1/3: Показати текст (звичайний)";
       }
-      if (isTauriEnv) {
+      if (isDesktopTauri) {
         try {
           const base = (window as any).__baseWinSize;
           if (base) {
@@ -1421,7 +1412,7 @@ async function initGuppyViewer() {
         btn.classList.remove("is-pinned");
         btn.title = "Режим 2/3: Розгорнути весь текст на всю сторінку без прокручування в вікні";
       }
-      if (isTauriEnv) {
+      if (isDesktopTauri) {
         try {
           const base = (window as any).__baseWinSize;
           if (base) {
@@ -1566,7 +1557,7 @@ async function initGuppyViewer() {
       if (!zoomLevels.includes(mZoom)) mZoom = 100;
 
       const resizeTauriWindowForZoom = async (pct: number) => {
-        if (!isTauriEnv) return;
+        if (!isDesktopTauri) return;
         try {
           if (!(window as any).__baseWinSize) {
             (window as any).__baseWinSize = { w: window.innerWidth, h: window.innerHeight };
@@ -1862,8 +1853,9 @@ async function initGuppyViewer() {
 
   // Переворот картки по кліку
   cardRoot.on("pointerdown", () => {
-    if (isFlipping) return;
-    isFlipping = true;
+    const w = window as any;
+    if (w.__guppyIsFlipping) return;
+    w.__guppyIsFlipping = true;
     gsap.to(cardRoot.scale, {
       x: 0,
       duration: 0.16,
@@ -1876,7 +1868,7 @@ async function initGuppyViewer() {
           duration: 0.22,
           ease: "back.out(1.4)",
           onComplete: () => {
-            isFlipping = false;
+            w.__guppyIsFlipping = false;
             alignTranslationUnderCard();
           },
         });
@@ -1889,8 +1881,10 @@ async function initGuppyViewer() {
   // ==========================================
   const searchInput = document.getElementById("search-input") as HTMLInputElement;
   const searchDropdown = document.getElementById("search-results") as HTMLDivElement;
+  let searchGeneration = 0;
 
   const handleSearch = async () => {
+    const myGen = ++searchGeneration;
     const val = searchInput.value.trim();
     if (val.length < 1 && !isFilterActive(activeFilter)) {
       searchDropdown.classList.add("hidden");
@@ -1903,6 +1897,7 @@ async function initGuppyViewer() {
         query: val,
         filter: isFilterActive(activeFilter) ? activeFilter : null,
       });
+      if (myGen !== searchGeneration) return;
       if (!results || results.length === 0) {
         searchDropdown.innerHTML = `<div class="search-item">Нічого не знайдено</div>`;
         searchDropdown.classList.remove("hidden");
@@ -1914,7 +1909,7 @@ async function initGuppyViewer() {
         const div = document.createElement("div");
         div.className = "search-item";
         div.innerText = item.label;
-        div.addEventListener("mousedown", async (e) => {
+        div.addEventListener("click", async (e) => {
           e.preventDefault();
           e.stopPropagation();
           searchDropdown.classList.add("hidden");
@@ -1930,6 +1925,7 @@ async function initGuppyViewer() {
       });
       searchDropdown.classList.remove("hidden");
     } catch (err) {
+      if (myGen !== searchGeneration) return;
       console.error("Помилка search_cards:", err);
     }
   };
@@ -2771,10 +2767,11 @@ initGuppyViewer().catch((err) => {
     let timerId: any = null;
 
     const triggerAnimatedNext = () => {
+      if (document.hidden) return;
       // Якщо доступні gsap і cardRoot у глобальній або локальній області — анімуємо переворот
       const w = window as any;
-      if (w.gsap && w.cardRoot && !w.isFlipping) {
-        w.isFlipping = true;
+      if (w.gsap && w.cardRoot && !w.__guppyIsFlipping) {
+        w.__guppyIsFlipping = true;
         const targetScaleY = w.cardRoot.scale.y || 0.72;
         w.gsap.to(w.cardRoot.scale, {
           x: 0,
@@ -2786,12 +2783,12 @@ initGuppyViewer().catch((err) => {
               duration: 0.24,
               ease: "back.out(1.4)",
               onComplete: () => {
-                w.isFlipping = false;
+                w.__guppyIsFlipping = false;
               }
             });
           }
         });
-      } else {
+      } else if (!w.__guppyIsFlipping) {
         nextBtn.click();
       }
     };
@@ -2829,17 +2826,17 @@ initGuppyViewer().catch((err) => {
 })();
 
 
-// Надійне відкриття посилання на GitHub проєкту
+// Надійне відкриття посилання на GitHub проєкту (у веб-версії працює нативний <a target="_blank">)
 document.addEventListener("click", async (e) => {
   const target = (e.target as HTMLElement | null)?.closest("#btn-about-project");
-  if (!target) return;
+  if (!target || !isTauriEnv) return;
   e.preventDefault();
   e.stopPropagation();
   try {
     await invoke("open_external_url", { url: "https://github.com/tspitbull1/cardbase" });
   } catch (err) {
     console.warn("open_external_url error:", err);
-    window.open("https://github.com/tspitbull1/cardbase", "_blank");
+    window.open("https://github.com/tspitbull1/cardbase", "_blank", "noopener,noreferrer");
   }
 });
 

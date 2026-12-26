@@ -15,7 +15,7 @@ export default defineConfig({
       closeBundle() {
         // Strip web-only SEO/PWA files from all Tauri bundles
         if (tauriPlatform) {
-          for (const name of ["og-preview.png", "privacy.html", "sw.js", "manifest.json"]) {
+          for (const name of ["og-preview.png", "privacy.html", "iphone-install.html", "sw.js", "manifest.json"]) {
             const target = path.resolve("dist", name);
             if (fs.existsSync(target)) fs.unlinkSync(target);
           }

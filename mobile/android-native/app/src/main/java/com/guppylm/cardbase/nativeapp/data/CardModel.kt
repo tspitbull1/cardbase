@@ -98,12 +98,27 @@ data class CardRecord(
             if (priceUah > 0.0) add("${priceUah.toInt()} ₴")
         }.joinToString(" • ")
 
+    val cleanRulesSummary: String
+        get() {
+            var s = rulesSummary.trim()
+            if (s.isEmpty()) return ""
+            if (attacksText.isNotBlank()) {
+                s = s.replace(Regex("^Покемон:\\s*[^.]+?\\([^)]*HP:[^)]*\\)\\.?\\s*", RegexOption.IGNORE_CASE), "")
+                s = s.replace(Regex("Атака\\s*\\[[^\\]]+][\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+                s = s.trim('.', ' ', '\n', '\r', '\t')
+            } else if (supertype == "Тренер" || supertype == "Trainer" || supertype == "Енергія" || supertype == "Energy") {
+                s = s.replace(Regex("^Покемон:\\s*[^.]+?\\.\\s*", RegexOption.IGNORE_CASE), "").trim()
+            }
+            return s
+        }
+
     val bodyText: String
         get() = buildString {
             if (attacksText.isNotBlank()) append(attacksText)
-            if (rulesSummary.isNotBlank()) {
+            val cleaned = cleanRulesSummary
+            if (cleaned.isNotBlank()) {
                 if (isNotEmpty()) append("\n\n")
-                append(rulesSummary)
+                append(cleaned)
             }
         }.ifBlank { "$supertype • $rarity" }
 }
@@ -157,6 +172,17 @@ object WidgetLayoutCalculator {
 }
 
 object TcgdexUrlResolver {
+    private val NO_SCAN_SETS = setOf("me55c", "mcd14", "mcd15", "mcd17", "mcd18")
+
+    private val TCGDEX_DIRECT_SETS = mapOf(
+        "me2pt5" to ("me" to "me02.5"),
+        "me3" to ("me" to "me03"),
+        "me4" to ("me" to "me04"),
+        "me5" to ("me" to "me05"),
+        "me6" to ("me" to "me06"),
+        "me55" to ("me" to "30th")
+    )
+
     private val SERIES_PREFIXES = listOf(
         "swsh" to "swsh",
         "hgss" to "hgss",
@@ -184,13 +210,24 @@ object TcgdexUrlResolver {
 
     fun buildCandidateUrls(cardId: String, preferHiRes: Boolean = true): List<String> {
         val (rawSet, rawNum) = extractSetAndNum(cardId) ?: return emptyList()
+        val lowSet = rawSet.lowercase()
+        if (NO_SCAN_SETS.contains(lowSet)) return emptyList()
+
+        TCGDEX_DIRECT_SETS[lowSet]?.let { (serie, tSet) ->
+            val padded = if (rawNum.all { it.isDigit() } && rawNum.length < 3) {
+                rawNum.padStart(3, '0')
+            } else {
+                rawNum
+            }
+            return listOf("https://assets.tcgdex.net/en/$serie/$tSet/$padded/high.webp")
+        }
+
         val urls = LinkedHashSet<String>()
         if (preferHiRes) {
             urls.add("https://images.pokemontcg.io/$rawSet/${rawNum}_hires.png")
         }
         urls.add("https://images.pokemontcg.io/$rawSet/$rawNum.png")
 
-        val lowSet = rawSet.lowercase()
         val setPairs = mutableListOf<Pair<String, String>>()
         when {
             lowSet == "rsv10pt5" -> {
@@ -200,6 +237,9 @@ object TcgdexUrlResolver {
             lowSet == "zsv10pt5" -> {
                 setPairs.add("sv" to "sv10.5b")
                 setPairs.add("sv" to "sv10.5w")
+            }
+            lowSet == "me55" -> {
+                setPairs.add("me" to "30th")
             }
             lowSet.startsWith("me") -> {
                 val rest = lowSet.removePrefix("me").replace("pt", ".")

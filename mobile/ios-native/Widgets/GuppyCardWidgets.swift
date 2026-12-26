@@ -66,7 +66,8 @@ struct GuppyCardTimelineProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (CardWidgetEntry) -> Void) {
         let cached = SharedStore.loadCurrentCard() ?? placeholder(in: context).card
-        completion(CardWidgetEntry(date: Date(), card: cached, image: nil, showOverlay: SharedStore.loadFilter().showOverlay))
+        let cachedImg = cached.flatMap { CardDatabaseService.shared.loadCachedCardImage(cardId: $0.id, maxPixelSize: 340) }
+        completion(CardWidgetEntry(date: Date(), card: cached, image: cachedImg, showOverlay: SharedStore.loadFilter().showOverlay))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CardWidgetEntry>) -> Void) {
@@ -83,7 +84,7 @@ struct GuppyCardTimelineProvider: TimelineProvider {
 
             for idx in 0..<count {
                 let entryDate = Calendar.current.date(byAdding: .minute, value: idx * stepMinutes, to: now) ?? now
-                let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: lastId)
+                let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: lastId, persistCurrent: idx == 0)
                 lastId = card?.id
                 let img = isLockScreen ? nil : (card != nil ? await CardDatabaseService.shared.loadCardImage(cardId: card!.id, maxPixelSize: maxPx) : nil)
                 entries.append(CardWidgetEntry(date: entryDate, card: card, image: img, showOverlay: filter.showOverlay))
@@ -190,6 +191,11 @@ struct GuppyCardWidgetEntryView: View {
                         .scaledToFit()
                         .frame(maxHeight: 215)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(maxWidth: .infinity, maxHeight: 215)
+                        .overlay(Text("🃏").font(.largeTitle))
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .center, spacing: 6) {
@@ -214,7 +220,7 @@ struct GuppyCardWidgetEntryView: View {
                             .buttonStyle(.borderedProminent)
                         }
                     }
-                    let detailText = (entry.card?.attacksText.isEmpty == false ? entry.card!.attacksText : entry.card?.rulesSummary) ?? ""
+                    let detailText = (entry.card?.attacksText.isEmpty == false ? entry.card!.attacksText : entry.card?.cleanRulesSummary) ?? ""
                     if !detailText.isEmpty {
                         Text(detailText)
                             .font(.caption2)
@@ -234,6 +240,11 @@ struct GuppyCardWidgetEntryView: View {
                         .resizable()
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 10))
+                } else {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 90)
+                        .overlay(Text("🃏").font(.title))
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.card?.displayTitle ?? "GuppyCard")

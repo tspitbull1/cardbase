@@ -448,6 +448,14 @@ fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
     if let Some((set_code, card_num)) = card_id.rsplit_once('-') {
         let clean_num = card_num.split('/').next().unwrap_or("").trim();
         if !set_code.is_empty() && !clean_num.is_empty() {
+            if offline_cache::is_no_scan_set(set_code) {
+                return Some(default_back_data_url());
+            }
+            if offline_cache::direct_tcgdex_set(set_code).is_some() {
+                if let Some(first) = offline_cache::build_tcgdex_image_candidates(set_code, clean_num).into_iter().next() {
+                    return Some(first);
+                }
+            }
             return Some(format!(
                 "https://images.pokemontcg.io/{}/{}_hires.png",
                 set_code, clean_num
@@ -2149,6 +2157,27 @@ mod tests {
         assert!(sv85.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp"));
         let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
         assert!(rsv.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp"));
+
+        assert!(offline_cache::is_no_scan_set("me55c"));
+        assert!(offline_cache::is_no_scan_set("mcd14"));
+        assert!(offline_cache::build_tcgdex_image_candidates("me55c", "1").is_empty());
+        let me55 = offline_cache::build_tcgdex_image_candidates("me55", "1");
+        assert_eq!(me55.first().map(String::as_str), Some("https://assets.tcgdex.net/en/me/30th/001/high.webp"));
+        assert_eq!(
+            resolve_card_image("me3-1", None).as_deref(),
+            Some("https://assets.tcgdex.net/en/me/me03/001/high.webp")
+        );
+        assert_eq!(
+            resolve_card_image("me55-1", None).as_deref(),
+            Some("https://assets.tcgdex.net/en/me/30th/001/high.webp")
+        );
+        assert!(
+            resolve_card_image("me55c-1", None)
+                .as_deref()
+                .map(|s| s.starts_with("data:image/webp;base64,"))
+                .unwrap_or(false)
+        );
+
         assert_eq!(offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp");
         assert_eq!(offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
         assert_eq!(offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]), "image/png");
