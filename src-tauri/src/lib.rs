@@ -1705,6 +1705,8 @@ fn generate_deck_in_conn(
         );
     }
 
+    drop(add_cards_from_pool);
+
     if poke_added != target_poke {
         return Err(format!(
             "Недостатньо легальних Pokémon обраного типу: {}/{}. Змініть тип або послабте фільтри року.",
