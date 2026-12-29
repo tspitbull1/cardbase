@@ -1227,10 +1227,14 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
 
 fn format_legal_print_sql(mode: &str) -> String {
     match mode {
-        "standard" => "( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' )".to_string(),
+        "standard" => format!(
+            "(( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' ) AND NOT ({})",
+            TOURNAMENT_ILLEGAL_SQL
+        ),
         "expanded" => format!(
-            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}))",
-            EXPANDED_BAN_SQL
+            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}) AND NOT ({}))",
+            EXPANDED_BAN_SQL,
+            TOURNAMENT_ILLEGAL_SQL
         ),
         "glc" => format!("(CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, RULE_BOX_SQL),
         _ => "1=1".to_string(),
@@ -1289,9 +1293,9 @@ fn format_deck_where(mode: &str) -> String {
         format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, banned_equivalent, RULE_BOX_SQL)
     } else if mode == "expanded" {
         let banned_equivalent = banned_equivalent_sql(EXPANDED_BAN_SQL);
-        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent)
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent, TOURNAMENT_ILLEGAL_SQL)
     } else {
-        format!("(({}) OR ({}))", legal_print, reprint)
+        format!("(({}) OR ({})) AND NOT ({})", legal_print, reprint, TOURNAMENT_ILLEGAL_SQL)
     }
 }
 
