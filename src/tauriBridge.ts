@@ -984,15 +984,15 @@ export function buildWebDeck(
   // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (рівно до 60 або 40 карток — базові Енергії без ліміту 4 копій)
   const energyNeed = Math.max(0, targetTotal - (pokeAdded + trAdded));
   const elemToEn: Record<string, string> = {
-    "Вогонь": "fire",
-    "Вода": "water",
-    "Трава": "grass",
-    "Електрика": "lightning",
-    "Психіка": "psychic",
-    "Бій": "fighting",
-    "Темрява": "darkness",
-    "Метал": "metal",
-    "Фея": "fairy",
+    "вогонь": "fire",
+    "вода": "water",
+    "трава": "grass",
+    "електрика": "lightning",
+    "психіка": "psychic",
+    "бій": "fighting",
+    "темрява": "darkness",
+    "метал": "metal",
+    "фея": "fairy",
   };
   const elemEn = elemToEn[canonicalElement(chosenElem)];
   const exactBasicRegex = elemEn
