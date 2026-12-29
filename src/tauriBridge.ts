@@ -611,7 +611,7 @@ function matchesGameRule(c: any, rule: string): boolean {
   }
 }
 
-function matchesFilter(c: any, filter: any, favs: Set<string>): boolean {
+function matchesFilter(c: any, filter: any, favs: Set<string>, allCards: any[] = []): boolean {
   if (!filter) return true;
   if (filter.only_favorites && !favs.has(c.id)) return false;
 
@@ -672,7 +672,9 @@ function matchesFilter(c: any, filter: any, favs: Set<string>): boolean {
     };
     const ok = filter.legalities.some((l: string) => {
       const key = map[l];
-      return Boolean(key && isLegalityAllowed(c, key));
+      if (key === "standard" || key === "expanded") return isFormatLegal(c, key, allCards);
+      if (key === "unlimited") return true;
+      return false;
     });
     if (!ok) return false;
   }
@@ -2071,7 +2073,7 @@ export async function invoke<T = any>(cmd: string, args: Record<string, any> = {
     case "get_filtered_card": {
       const filter = args.filter || {};
       const exclude = new Set<string>(args.excludeIds || args.exclude_ids || []);
-      let list = cards.filter((c) => matchesFilter(c, filter, favs));
+      let list = cards.filter((c) => matchesFilter(c, filter, favs, cards));
       if (list.length === 0) throw new Error("За заданими фільтрами карток не знайдено");
 
       if (filter.sort_by) {
