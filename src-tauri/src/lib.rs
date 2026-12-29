@@ -70,7 +70,7 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%lv.x%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
-    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'legend', 'ace spec', 'prism star') \
+    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'ace spec', 'prism star') \
     OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Легенда (LEGEND)', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
@@ -776,7 +776,7 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 }
                 "Мульти-призові (2–3 карти призу: ex/V/GX)" => {
                     r_clauses.push(
-                        "(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') OR stage IN ('VMAX', 'VSTAR', 'V-UNION', 'Легенда (LEGEND)')))"
+                        "(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') OR stage IN ('VMAX', 'VSTAR', 'V-UNION')))"
                             .to_string(),
                     );
                 }
