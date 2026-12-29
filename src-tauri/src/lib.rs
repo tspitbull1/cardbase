@@ -956,7 +956,8 @@ fn normalized_card_name(value: &str) -> String {
     value
         .trim()
         .to_lowercase()
-        .replace(['’', '‘'], "'")
+        .replace('’', "'")
+        .replace('‘', "'")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -972,7 +973,7 @@ fn deck_copy_group(name: &str) -> String {
     }
 }
 
-fn glc_banned_card(name: &str, set_name: &str, card_number: &str, release_date: &str) -> bool {
+fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date: &str) -> bool {
     let name = normalized_card_name(name);
     let set_name = normalized_card_name(set_name);
     let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
@@ -1018,8 +1019,7 @@ fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
         "EXISTS (SELECT 1 FROM cards rp WHERE LOWER(TRIM(COALESCE(rp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
          AND LOWER(TRIM(COALESCE(rp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
          AND COALESCE(rp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
-         AND COALESCE(rp.rules_summary, '') = COALESCE(c.rules_summary, '') \
-         AND COALESCE(rp.rules_fixed, '') = COALESCE(c.rules_fixed, '') \
+         AND COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
          AND COALESCE(rp.attacks_json, '') = COALESCE(c.attacks_json, '') \
          AND COALESCE(rp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
          AND COALESCE(rp.hp, '') = COALESCE(c.hp, '') \
