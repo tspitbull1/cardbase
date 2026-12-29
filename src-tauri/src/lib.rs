@@ -2806,6 +2806,52 @@ mod tests {
     }
 
     #[test]
+    fn test_glc_excludes_tournament_prohibited_cards_not_merely_lv_x() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
+                hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
+                regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
+                set_name_en TEXT, card_number TEXT, stage TEXT, primary_element TEXT
+            );"
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO cards (
+                id, name_en, supertype, card_subtype_en, rules_fixed, rules_summary,
+                attacks_json, ancient_trait_json, hp, types, retreat_cost,
+                weaknesses_str, resistances_str, regulation_mark, release_date,
+                release_year, legalities_json, set_name_en, card_number, stage, primary_element
+            ) VALUES (
+                'zacian_lvx', 'Zacian LV.X', 'Pokémon', 'LV.X',
+                'This card cannot be used in official tournaments.', '',
+                '', '', '100', '[\"Metal\"]', '', '', '', '', '2023-11-01',
+                '2023', '{}', 'Pokémon TCG Classic', '001', 'LV.X', 'Метал'
+            )",
+            [],
+        ).unwrap();
+
+        let is_rule_box: i64 = conn.query_row(
+            &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = 'zacian_lvx'", RULE_BOX_SQL),
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(is_rule_box, 0, "LV.X is not automatically a Rule Box card");
+
+        let is_tournament_illegal: i64 = conn.query_row(
+            &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = 'zacian_lvx'", TOURNAMENT_ILLEGAL_SQL),
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(is_tournament_illegal, 1);
+
+        let glc_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", format_deck_where("glc"));
+        let count: i64 = conn.query_row(&glc_sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 0, "tournament-prohibited Zacian LV.X must not enter GLC");
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
