@@ -489,7 +489,7 @@ function isRuleBoxCard(c: any): boolean {
     stage.includes("mega") ||
     stage.includes("lv.x") ||
     stage.includes("break") ||
-    stage.includes("v-union") ||
+    stage.includes("v-union")
   ) {
     return true;
   }
@@ -522,8 +522,7 @@ function isMultiPrizeCard(c: any): boolean {
     ["ex", "gx", "v", "vmax", "vstar", "mega", "tag team"].includes(subUa) ||
     stage.includes("vmax") ||
     stage.includes("vstar") ||
-    stage.includes("v-union") ||
-    stage.includes("legend")
+    stage.includes("v-union")
   );
 }
 
