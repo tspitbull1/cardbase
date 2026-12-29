@@ -700,15 +700,17 @@ function matchesFilter(c: any, filter: any, favs: Set<string>, allCards: any[] =
   }
 
   if (filter.legalities?.length) {
-    const map: Record<string, "standard" | "expanded" | "unlimited"> = {
+    const map: Record<string, "standard" | "expanded" | "glc" | "unlimited"> = {
       "Standard (Стандарт)": "standard",
       "Expanded (Розширений)": "expanded",
+      "GLC": "glc",
+      "Gym Leader Challenge": "glc",
+      "GLC (Gym Leader Challenge)": "glc",
       "Unlimited (Без обмежень)": "unlimited",
     };
     const ok = filter.legalities.some((l: string) => {
       const key = map[l];
       if (key === "standard" || key === "expanded" || key === "glc") return isFormatLegal(c, key, allCards);
-      if (key === "gym leader challenge") return isFormatLegal(c, "glc", allCards);
       if (key === "unlimited") return true;
       return false;
     });
