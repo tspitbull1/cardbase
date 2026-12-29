@@ -329,7 +329,7 @@ function functionalCardSignature(c: any): string | null {
   const values = fields.map((field) => String(c?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase());
   const hasComparableText = Boolean(rules) ||
     fields.some((field, i) => field !== "card_subtype_en" && Boolean(values[i])) ||
-    supertype === "energy";
+    supertype === "energy" || supertype === "енергія";
   if (!hasComparableText) return null;
   return JSON.stringify([name, supertype, rules, ...values]);
 }
