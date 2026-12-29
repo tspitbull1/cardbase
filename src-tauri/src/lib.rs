@@ -71,7 +71,7 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
     OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'ace spec', 'prism star') \
-    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Легенда (LEGEND)', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
+    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%')";
