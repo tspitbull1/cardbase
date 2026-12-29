@@ -6,12 +6,25 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 use tauri::Manager;
 
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
+static DB_LIFECYCLE_LOCK: OnceLock<RwLock<()>> = OnceLock::new();
 static DEFAULT_BACK_DATA_URL: OnceLock<String> = OnceLock::new();
+
+fn db_lifecycle_lock() -> &'static RwLock<()> {
+    DB_LIFECYCLE_LOCK.get_or_init(|| RwLock::new(()))
+}
+
+pub(crate) fn db_read_guard() -> Result<RwLockReadGuard<'static, ()>, String> {
+    db_lifecycle_lock().read().map_err(|e| format!("DB lifecycle read lock poisoned: {}", e))
+}
+
+fn db_write_guard() -> Result<RwLockWriteGuard<'static, ()>, String> {
+    db_lifecycle_lock().write().map_err(|e| format!("DB lifecycle write lock poisoned: {}", e))
+}
 
 pub struct DbState(pub Mutex<Option<Connection>>);
 
@@ -24,6 +37,7 @@ impl DbState {
         &self,
         f: impl FnOnce(&Connection) -> Result<T, String>,
     ) -> Result<T, String> {
+        let _lifecycle = db_read_guard()?;
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(open_db()?);
@@ -33,6 +47,9 @@ impl DbState {
 
     pub fn reset(&self) {
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(conn) = guard.as_ref() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
         *guard = None;
     }
 }
@@ -183,6 +200,9 @@ fn find_bundled_db(resource_dir: Option<&Path>) -> Option<PathBuf> {
 }
 
 fn read_existing_favorites(db_path: &Path) -> Vec<String> {
+    let Ok(_lifecycle) = db_read_guard() else {
+        return Vec::new();
+    };
     let Ok(conn) = Connection::open(db_path) else {
         return Vec::new();
     };
@@ -2029,6 +2049,7 @@ mod commands {
         let ready = is_valid_db_file(&db_path);
         let bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
         let card_count = if ready {
+            let _lifecycle = db_read_guard().ok();
             open_db_at(&db_path)
                 .ok()
                 .and_then(|c| {
