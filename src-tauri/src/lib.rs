@@ -1063,8 +1063,16 @@ fn element_english_name(element: &str) -> Option<&'static str> {
         "темрява" | "darkness" => Some("darkness"),
         "метал" | "metal" => Some("metal"),
         "фея" | "fairy" => Some("fairy"),
-        "дракон" | "dragon" | "безбарвний" | "colorless" => None,
+        "дракон" | "dragon" => Some("dragon"),
+        "безбарвний" | "colorless" => Some("colorless"),
         _ => None,
+    }
+}
+
+fn element_basic_energy_name(element: &str) -> Option<&'static str> {
+    match normalized_card_name(element).as_str() {
+        "дракон" | "dragon" | "безбарвний" | "colorless" => None,
+        _ => element_english_name(element),
     }
 }
 
@@ -1163,10 +1171,11 @@ fn generate_deck_in_conn(
             )
             .map_err(|e| format!("Не вдалося визначити доступний тип Pokémon: {}", e))?;
     }
-    let element_en = element_english_name(&chosen_elem);
+    let element_en = element_english_name(&chosen_elem)
+        .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
     let elem_params = vec![
         SqlValue::Text(chosen_elem.clone()),
-        SqlValue::Text(format!("%{}%", element_en.unwrap_or("").to_lowercase())),
+        SqlValue::Text(format!("%{}%", element_en.to_lowercase())),
     ];
 
     let order_prefix = if req.prefer_favorites {
@@ -1183,7 +1192,6 @@ fn generate_deck_in_conn(
         subtype: String,
         stage: String,
         element: String,
-        types: String,
         set_info: String,
         rules_summary: String,
     }
@@ -1197,7 +1205,7 @@ fn generate_deck_in_conn(
         let sql = format!(
             "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
              COALESCE(c.card_subtype_ua, c.card_subtype_en, ''), COALESCE(c.stage, ''), \
-             COALESCE(c.primary_element, ''), COALESCE(c.types, ''), \
+             COALESCE(c.primary_element, ''), \
              COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, ''), \
              COALESCE(c.rules_summary, '') \
              FROM cards c WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
@@ -1216,9 +1224,8 @@ fn generate_deck_in_conn(
                 subtype: r.get(3)?,
                 stage: r.get(4)?,
                 element: r.get(5)?,
-                types: r.get(6)?,
-                set_info: r.get(7)?,
-                rules_summary: r.get(8)?,
+                set_info: r.get(6)?,
+                rules_summary: r.get(7)?,
             })
         }).map_err(|e| format!("Помилка читання кандидатів генератора: {}", e))?;
 
@@ -1415,7 +1422,7 @@ fn generate_deck_in_conn(
             "basic metal energy", "metal energy",
             "basic fairy energy", "fairy energy",
         ];
-        let mut energy_names: Vec<String> = if let Some(elem) = element_english_name(&chosen_elem) {
+        let mut energy_names: Vec<String> = if let Some(elem) = element_basic_energy_name(&chosen_elem) {
             vec![format!("basic {} energy", elem), format!("{} energy", elem)]
         } else {
             all_basic_names.iter().map(|s| s.to_string()).collect()
