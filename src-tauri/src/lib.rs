@@ -758,6 +758,9 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 "Expanded (Розширений)" => {
                     l_clauses.push(format!("({})", format_deck_where("expanded")));
                 }
+                "GLC" | "Gym Leader Challenge" | "GLC (Gym Leader Challenge)" => {
+                    l_clauses.push(format!("({})", format_deck_where("glc")));
+                }
                 "Unlimited (Без обмежень)" => {
                     l_clauses.push(
                         "(LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": false%' AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": \"banned\"%')"
