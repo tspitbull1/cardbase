@@ -1,7 +1,7 @@
 mod offline_cache;
 mod pricing;
 
-use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
+use rusqlite::{Connection, Result, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -3903,13 +3903,15 @@ mod tests {
     #[test]
     fn test_tcgdex_fallback_candidates_and_mime() {
         let me1 = offline_cache::build_tcgdex_image_candidates("me1", "1");
-        assert!(me1
-            .iter()
-            .any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp"));
+        assert!(
+            me1.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp")
+        );
         let sv85 = offline_cache::build_tcgdex_image_candidates("sv8pt5", "15");
-        assert!(sv85
-            .iter()
-            .any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp"));
+        assert!(
+            sv85.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp")
+        );
         let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
         assert!(rsv
             .iter()
@@ -3931,10 +3933,12 @@ mod tests {
             resolve_card_image("me55-1", None).as_deref(),
             Some("https://assets.tcgdex.net/en/me/30th/001/high.webp")
         );
-        assert!(resolve_card_image("me55c-1", None)
-            .as_deref()
-            .map(|s| s.starts_with("data:image/webp;base64,"))
-            .unwrap_or(false));
+        assert!(
+            resolve_card_image("me55c-1", None)
+                .as_deref()
+                .map(|s| s.starts_with("data:image/webp;base64,"))
+                .unwrap_or(false)
+        );
 
         assert_eq!(
             offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"),
