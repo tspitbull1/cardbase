@@ -1283,7 +1283,7 @@ fn format_deck_where(mode: &str) -> String {
     if mode == "glc" {
         let combined_ban_sql = format!("({}) OR ({})", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL);
         let banned_equivalent = banned_equivalent_sql(&combined_ban_sql);
-        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, RULE_BOX_SQL)
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, banned_equivalent, RULE_BOX_SQL)
     } else if mode == "expanded" {
         let banned_equivalent = banned_equivalent_sql(EXPANDED_BAN_SQL);
         format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent)
