@@ -421,6 +421,7 @@ type FormatLegalityIndex = { legal: Set<string>; banned: Set<string> };
 const formatLegalityCache = new WeakMap<any[], Map<string, FormatLegalityIndex>>();
 
 function hasLegalFormatPrint(card: any, format: "standard" | "expanded" | "glc"): boolean {
+  if (isTournamentIllegalCard(card)) return false;
   if (format === "glc") return isGlcPoolPrint(card);
   if (format === "expanded" && isExpandedBannedCard(card)) return false;
   const legalities = safeParseJson<Record<string, any>>(card?.legalities_json, {});
@@ -447,7 +448,9 @@ function getFormatLegalityIndex(allCards: any[], format: "standard" | "expanded"
   for (const card of allCards) {
     const signature = functionalCardSignature(card);
     if (!signature) continue;
-    if (format === "glc") {
+    if (isTournamentIllegalCard(card)) {
+      banned.add(signature);
+    } else if (format === "glc") {
       if (isGlcBannedCard(card)) banned.add(signature);
       else if (isGlcPoolPrint(card)) legal.add(signature);
     } else if (format === "expanded") {
@@ -463,6 +466,7 @@ function getFormatLegalityIndex(allCards: any[], format: "standard" | "expanded"
 }
 
 function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards: any[]): boolean {
+  if (isTournamentIllegalCard(c)) return false;
   const signature = functionalCardSignature(c);
   const index = getFormatLegalityIndex(allCards, format);
   if (format === "glc") {
