@@ -10,6 +10,15 @@ on:
       - 'vite.config.ts'
       - 'index.html'
       - '.github/workflows/build-mobile.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/build-mobile.yml'
   workflow_dispatch:
     inputs:
       ios_runner:
