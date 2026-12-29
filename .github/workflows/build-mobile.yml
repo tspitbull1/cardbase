@@ -10,6 +10,15 @@ on:
       - 'vite.config.ts'
       - 'index.html'
       - '.github/workflows/build-mobile.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/build-mobile.yml'
   workflow_dispatch:
     inputs:
       ios_runner:
@@ -134,7 +143,8 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
           BADGING=$("$BUILD_TOOLS/aapt2" dump badging "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk")
           echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:|application-debuggable" || true
-          echo "$BADGING" | grep -q "targetSdkVersion:'35'" || (echo "::error::Native APK targetSdk must be >= 35" && exit 1)
+          TARGET_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/.*targetSdkVersion:'\\([0-9][0-9]*\\)'.*/\\1/p")
+          if [ -z "$TARGET_SDK" ] || [ "$TARGET_SDK" -lt 36 ]; then echo "::error::Native APK targetSdk must be >= 36 (Android 16)"; exit 1; fi
           if echo "$BADGING" | grep -q "application-debuggable"; then
             echo "::error::Native release APK must not be debuggable!" && exit 1
           fi
@@ -241,7 +251,7 @@ jobs:
           ALIGNED="${RUNNER_TEMP}/tauri-aligned.apk"
           SIGNED="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.apk"
           SIGNED_AAB="${RUNNER_TEMP}/GuppyCard-Tauri-Android-v0.1.0.aab"
-          "$BUILD_TOOLS/zipalign" -P 16 -f -p 4 "$RAW_APK" "$ALIGNED" || "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$RAW_APK" "$ALIGNED"
 
           KS_PATH="${RUNNER_TEMP}/guppy-tauri.jks"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
@@ -279,7 +289,8 @@ jobs:
 
           BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$SIGNED")
           echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:|native-code:|application-debuggable" || true
-          echo "$BADGING" | grep -q "targetSdkVersion:'35'" || (echo "::error::Tauri APK targetSdk must be >= 35" && exit 1)
+          TARGET_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/.*targetSdkVersion:'\\([0-9][0-9]*\\)'.*/\\1/p")
+          if [ -z "$TARGET_SDK" ] || [ "$TARGET_SDK" -lt 36 ]; then echo "::error::Tauri APK targetSdk must be >= 36 (Android 16)"; exit 1; fi
           if echo "$BADGING" | grep -q "application-debuggable"; then
             echo "::error::Tauri release APK must not be debuggable!" && exit 1
           fi
@@ -463,8 +474,12 @@ jobs:
             "${RUNNER_TEMP}/SHA256SUMS-ios.txt" --clobber
 
   android-emulator-test:
-    name: Emulator QA — Android 14 (API 34 KVM) Native + Tauri
+    name: Emulator QA — Android API ${{ matrix.api_level }} (KVM) Native + Tauri
     needs: [changes, android-native]
+    strategy:
+      fail-fast: false
+      matrix:
+        api_level: [34, 36]
     if: needs.changes.outputs.android == 'true' && needs.android-native.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -531,7 +546,7 @@ jobs:
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           ALIGNED="${RUNNER_TEMP}/tauri-x86_64-aligned.apk"
           SIGNED="${RUNNER_TEMP}/tauri-x86_64.apk"
-          "$BUILD_TOOLS/zipalign" -P 16 -f -p 4 "$RAW_APK" "$ALIGNED" || "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED"
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$RAW_APK" "$ALIGNED"
           KS_PATH="${RUNNER_TEMP}/guppy-emu-test.jks"
           keytool -genkeypair -v -keystore "$KS_PATH" -storetype PKCS12 \
             -alias guppy-emu -keyalg RSA -keysize 2048 -validity 365 \
@@ -656,10 +671,10 @@ jobs:
           EOF
           chmod +x "${RUNNER_TEMP}/run_emu_tests.sh"
 
-      - name: Boot Android 14 (API 34) emulator and test both APKs
+      - name: Boot Android API ${{ matrix.api_level }} emulator and test both APKs
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api_level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -671,6 +686,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Emulator-QA-Screenshots-And-Logs
+          name: Emulator-QA-API-${{ matrix.api_level }}-Screenshots-And-Logs
           path: emu-results/
 
