@@ -1330,7 +1330,7 @@ fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
         "EXISTS (SELECT 1 FROM cards rp WHERE LOWER(TRIM(COALESCE(rp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
          AND LOWER(TRIM(COALESCE(rp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
          AND COALESCE(rp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
-         AND COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
+         AND (CASE WHEN LOWER(TRIM(COALESCE(rp.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') END) \
          AND COALESCE(rp.attacks_json, '') = COALESCE(c.attacks_json, '') \
          AND COALESCE(rp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
          AND COALESCE(rp.hp, '') = COALESCE(c.hp, '') \
@@ -1348,7 +1348,7 @@ fn banned_equivalent_sql(ban_sql: &str) -> String {
         "EXISTS (SELECT 1 FROM cards bp WHERE LOWER(TRIM(COALESCE(bp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
          AND LOWER(TRIM(COALESCE(bp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
          AND COALESCE(bp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
-         AND COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
+         AND (CASE WHEN LOWER(TRIM(COALESCE(bp.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') END) \
          AND COALESCE(bp.attacks_json, '') = COALESCE(c.attacks_json, '') \
          AND COALESCE(bp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
          AND COALESCE(bp.hp, '') = COALESCE(c.hp, '') \
@@ -3173,6 +3173,30 @@ mod tests {
             "Different effect.",
         );
 
+        // The Tournament Handbook explicitly treats these two Copycat wordings as equivalent.
+        insert(
+            "copycat_old",
+            "Copycat",
+            "G",
+            "2023-08-01",
+            "2023",
+            r#"{"standard":"Legal"}"#,
+            "Team Rocket Returns",
+            "083/109",
+            "Shuffle your hand into your deck. Then, draw a card for each card in your opponent's hand.",
+        );
+        insert(
+            "copycat_current",
+            "Copycat",
+            "H",
+            "2024-04-05",
+            "2024",
+            r#"{"standard":"Legal"}"#,
+            "Temporal Forces",
+            "201/162",
+            "Shuffle your hand into your deck. Then, draw cards until you have the same number of cards in your hand as your opponent has in theirs.",
+        );
+
         insert(
             "exp_old",
             "Classic Item",
@@ -3300,6 +3324,11 @@ mod tests {
             "old Standard print should inherit current reprint legality"
         );
         assert!(standard_ids.contains("std_current"));
+        assert!(
+            standard_ids.contains("copycat_old"),
+            "officially recognized functionally identical Copycat wording must inherit current legality"
+        );
+        assert!(standard_ids.contains("copycat_current"));
         assert!(
             !standard_ids.contains("std_stale"),
             "rotated print without equivalent reprint must be illegal"
