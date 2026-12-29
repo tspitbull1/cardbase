@@ -79,7 +79,7 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
 const GLC_BAN_SQL: &str = "(\
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'chip-chip ice axe' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND (card_number = '165' OR card_number LIKE '165/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'dimension valley' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number = '93' OR card_number LIKE '93/%')) OR \
-    (LOWER(TRIM(COALESCE(name_en, ''))) = 'double colorless energy' AND (LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' OR COALESCE(release_date, '') = '' OR release_date <= '2017-10-06')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'double colorless energy') OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND (card_number = '83' OR card_number LIKE '83/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'forest of giant plants' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND (card_number = '74' OR card_number LIKE '74/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'hiker' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%celestial storm%' AND (card_number = '133' OR card_number LIKE '133/%')) OR (LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv85%'))) OR \
@@ -980,11 +980,7 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, release_date: 
     match name.as_str() {
         "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
         "dimension valley" => set_name.contains("phantom forces") && is_num("93"),
-        "double colorless energy" => {
-            set_name.contains("shining legends")
-                || release_date.trim().is_empty()
-                || release_date.trim() <= "2017-10-06"
-        }
+        "double colorless energy" => true
         "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
         "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
         "hiker" => {
@@ -2233,7 +2229,7 @@ mod tests {
         assert!(!glc_banned_card(
             "Duskull", "Burning Shadows", "52/147", "2017-08-04"
         ));
-        assert!(!glc_banned_card(
+        assert!(glc_banned_card(
             "Double Colorless Energy", "Celebrations", "140/159", "2021-10-08"
         ));
         assert!(!glc_banned_card(
