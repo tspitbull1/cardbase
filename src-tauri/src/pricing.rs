@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,7 +24,10 @@ pub fn spawn_background_price_sync(db_path: PathBuf) {
         // Невелика пауза після старту вікна, щоб UI завантажився без жодної затримки
         std::thread::sleep(Duration::from_secs(3));
         if let Err(err) = run_sync_cycle(&db_path) {
-            eprintln!("[pricing] Фонове оновлення пропущено або відкладено: {}", err);
+            eprintln!(
+                "[pricing] Фонове оновлення пропущено або відкладено: {}",
+                err
+            );
         }
     });
 }
