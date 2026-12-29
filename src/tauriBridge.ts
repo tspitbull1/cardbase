@@ -313,8 +313,8 @@ function normalizedCardName(value: unknown): string {
 
 function deckCopyGroup(name: unknown): string {
   const normalized = normalizedCardName(name);
-  if (["professor's research", "professor sycamore", "professor juniper"].includes(normalized)) return "errata:professor-research";
-  if (["boss's orders", "lysandre"].includes(normalized)) return "errata:gust-effect";
+  if (normalized.startsWith("professor's research") || normalized === "professor sycamore" || normalized === "professor juniper") return "errata:professor-research";
+  if (normalized.startsWith("boss's orders") || normalized === "lysandre") return "errata:gust-effect";
   return "name:" + normalized;
 }
 
