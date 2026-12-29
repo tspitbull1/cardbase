@@ -719,16 +719,10 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         for l in &filter.legalities {
             match l.as_str() {
                 "Standard (Стандарт)" => {
-                    l_clauses.push(
-                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
-                            .to_string(),
-                    );
+                    l_clauses.push(format!("({})", format_deck_where("standard")));
                 }
                 "Expanded (Розширений)" => {
-                    l_clauses.push(
-                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
-                            .to_string(),
-                    );
+                    l_clauses.push(format!("({})", format_deck_where("expanded")));
                 }
                 "Unlimited (Без обмежень)" => {
                     l_clauses.push(
@@ -1597,7 +1591,7 @@ mod commands {
                     }
                 }
                 let sql = format!(
-                    "SELECT {} FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1",
+                    "SELECT {} FROM cards c WHERE {} ORDER BY RANDOM() LIMIT 1",
                     CARD_SELECT_COLS, where_sql
                 );
                 query_card_by_sql(conn, &sql, params)
