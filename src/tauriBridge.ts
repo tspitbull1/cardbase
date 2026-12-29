@@ -931,8 +931,9 @@ export function buildWebDeck(
     let added = 0;
     const ordered = orderCandidates(pool, favs, preferFavorites);
     if (category === "trainer") {
-      ordered.sort((a, b) => Number(requiredTrainerNames.has(normalizedCardName(b.name_en))) -
-        Number(requiredTrainerNames.has(normalizedCardName(a.name_en))));
+      const isRequired = (candidate: any) => [candidate.name_en, candidate.name_uk, candidate.name_ua]
+        .some((name) => requiredTrainerNames.has(normalizedCardName(name || "")));
+      ordered.sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)));
     }
 
     for (const c of ordered) {
@@ -1049,7 +1050,7 @@ export function buildWebDeck(
   }
 
   for (const requiredName of requiredTrainerNames) {
-    if (!entries.some((entry) => entry.category === "trainer" && normalizedCardName(entry.name_en) === requiredName)) {
+    if (!entries.some((entry) => entry.category === "trainer" && [entry.name_en, entry.name_uk, entry.name_ua].some((name) => normalizedCardName(name || "") === requiredName))) {
       throw new Error(`Для Restored Pokémon потрібна карта-предмет: ${requiredName}`);
     }
   }
