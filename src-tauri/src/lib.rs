@@ -2666,6 +2666,52 @@ mod tests {
     }
 
     #[test]
+    fn test_db_state_serializes_concurrent_writes_without_losing_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE concurrent_writes (id INTEGER PRIMARY KEY);").unwrap();
+        let state = std::sync::Arc::new(DbState::new(Some(conn)));
+        let mut workers = Vec::new();
+        for worker in 0..8 {
+            let state = std::sync::Arc::clone(&state);
+            workers.push(std::thread::spawn(move || {
+                for n in 0..100 {
+                    let id = worker * 100 + n;
+                    state.with_conn(|conn| {
+                        conn.execute("INSERT INTO concurrent_writes (id) VALUES (?1)", [id])
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    }).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        let count = state.with_conn(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM concurrent_writes", [], |row| row.get::<_, i64>(0))
+                .map_err(|e| e.to_string())
+        }).unwrap();
+        assert_eq!(count, 800);
+    }
+
+    #[test]
+    fn test_db_lifecycle_writer_waits_for_active_reader() {
+        let reader = db_read_guard().unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let _writer = db_write_guard().unwrap();
+            acquired_tx.send(()).unwrap();
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(acquired_rx.try_recv().is_err(), "exclusive lifecycle lock must wait while a reader is active");
+        drop(reader);
+        acquired_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
