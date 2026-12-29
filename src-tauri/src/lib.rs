@@ -1333,7 +1333,7 @@ fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM cards rp WHERE LOWER(TRIM(COALESCE(rp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
          AND LOWER(TRIM(COALESCE(rp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
-         AND COALESCE(rp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND (CASE WHEN LOWER(TRIM(COALESCE(rp.supertype, ''))) IN ('trainer','тренер') AND LOWER(TRIM(COALESCE(rp.card_subtype_en, ''))) IN ('item','tool','pokemon tool','pokémon tool') THEN 'trainer-item-tool' ELSE COALESCE(rp.card_subtype_en, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.supertype, ''))) IN ('trainer','тренер') AND LOWER(TRIM(COALESCE(c.card_subtype_en, ''))) IN ('item','tool','pokemon tool','pokémon tool') THEN 'trainer-item-tool' ELSE COALESCE(c.card_subtype_en, '') END) \
          AND (CASE WHEN LOWER(TRIM(COALESCE(rp.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') END) \
          AND COALESCE(rp.attacks_json, '') = COALESCE(c.attacks_json, '') \
          AND COALESCE(rp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
@@ -1351,7 +1351,7 @@ fn banned_equivalent_sql(ban_sql: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM cards bp WHERE LOWER(TRIM(COALESCE(bp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
          AND LOWER(TRIM(COALESCE(bp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
-         AND COALESCE(bp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND (CASE WHEN LOWER(TRIM(COALESCE(bp.supertype, ''))) IN ('trainer','тренер') AND LOWER(TRIM(COALESCE(bp.card_subtype_en, ''))) IN ('item','tool','pokemon tool','pokémon tool') THEN 'trainer-item-tool' ELSE COALESCE(bp.card_subtype_en, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.supertype, ''))) IN ('trainer','тренер') AND LOWER(TRIM(COALESCE(c.card_subtype_en, ''))) IN ('item','tool','pokemon tool','pokémon tool') THEN 'trainer-item-tool' ELSE COALESCE(c.card_subtype_en, '') END) \
          AND (CASE WHEN LOWER(TRIM(COALESCE(bp.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '') END) = (CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) = 'copycat' THEN 'copycat:functionally-identical-effect' ELSE COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') END) \
          AND COALESCE(bp.attacks_json, '') = COALESCE(c.attacks_json, '') \
          AND COALESCE(bp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
@@ -3184,6 +3184,32 @@ mod tests {
             "002/100",
             "Different effect.",
         );
+        insert(
+            "tool_old",
+            "Example Tool",
+            "G",
+            "2023-08-01",
+            "2023",
+            r#"{"standard":"Legal"}"#,
+            "Old Set",
+            "003/100",
+            "Attach this card to 1 of your Pokémon.",
+        );
+        insert(
+            "tool_current",
+            "Example Tool",
+            "H",
+            "2024-04-05",
+            "2024",
+            r#"{"standard":"Legal"}"#,
+            "Current Set",
+            "003/100",
+            "Attach this card to 1 of your Pokémon.",
+        );
+        conn.execute(
+            "UPDATE cards SET card_subtype_en = 'Pokémon Tool' WHERE id = 'tool_current'",
+            [],
+        ).unwrap();
 
         // The Tournament Handbook explicitly treats these two Copycat wordings as equivalent.
         insert(
@@ -3336,6 +3362,11 @@ mod tests {
             "old Standard print should inherit current reprint legality"
         );
         assert!(standard_ids.contains("std_current"));
+        assert!(
+            standard_ids.contains("tool_old"),
+            "pre-SV Item print of a Pokémon Tool must inherit legality from its current Tool reprint"
+        );
+        assert!(standard_ids.contains("tool_current"));
         assert!(
             !standard_ids.contains("copycat_old"),
             "Copycat's historical reprint example is Expanded-only, not Standard"
