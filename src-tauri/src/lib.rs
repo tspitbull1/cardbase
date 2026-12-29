@@ -1514,6 +1514,7 @@ fn generate_deck_in_conn(
                 if norm_name.is_empty() {
                     continue;
                 }
+                let mut required_parent: Option<String> = None;
                 if cat == "pokemon" {
                     let parent = normalized_card_name(&c.evolves_from);
                     let stage = c.stage.to_lowercase();
@@ -1543,7 +1544,7 @@ fn generate_deck_in_conn(
                         if fossil_exists == 0 {
                             continue;
                         }
-                        required_trainer_names.insert(parent.clone());
+                        required_parent = Some(parent.clone());
                     }
                 }
                 let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
@@ -1594,6 +1595,9 @@ fn generate_deck_in_conn(
                     let local_name = normalized_card_name(&c.name_uk);
                     if !local_name.is_empty() {
                         selected_pokemon_names.insert(local_name);
+                    }
+                    if let Some(parent) = required_parent {
+                        required_trainer_names.insert(parent);
                     }
                 }
 
