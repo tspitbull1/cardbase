@@ -2479,12 +2479,38 @@ mod tests {
         assert_eq!(std_deck.total_cards, 60);
         let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
         assert_eq!(std_sum, 60);
+        let mut standard_groups: HashMap<String, usize> = HashMap::new();
         for e in std_deck.entries.iter().filter(|e| e.category != "energy") {
-            assert!(
-                e.count <= 4,
-                "Standard copy limit exceeded for {}",
-                e.name_en
-            );
+            assert!(e.count <= 4, "Standard copy limit exceeded for {}", e.name_en);
+            *standard_groups.entry(deck_copy_group(&e.name_en)).or_default() += e.count;
+        }
+        for (group, count) in standard_groups {
+            assert!(count <= 4, "Standard errata/name group {} has {} copies", group, count);
+        }
+
+        // Expanded: Black & White onward, current Expanded ban list, 60 cards.
+        let expanded_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "expanded".to_string(),
+                element: Some("Вогонь".to_string()),
+                year_from: Some(2011),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(expanded_deck.total_cards, 60);
+        for e in expanded_deck.entries.iter().filter(|e| e.category != "energy") {
+            assert_eq!(e.count <= 4, true, "Expanded copy limit exceeded for {}", e.name_en);
+            let (set_name, number) = conn.query_row(
+                "SELECT COALESCE(set_name_en, ''), COALESCE(card_number, '') FROM cards WHERE id = ?1",
+                [&e.card_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            ).unwrap();
+            assert!(!expanded_banned_card(&e.name_en, &set_name, &number),
+                "Expanded deck included banned print {} {} {}", e.name_en, set_name, number);
         }
 
         // GLC 60 mono-element singleton, 0 Rule Box
@@ -2501,11 +2527,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(glc_deck.total_cards, 60);
+        let mut glc_groups: HashMap<String, usize> = HashMap::new();
         for e in glc_deck.entries.iter().filter(|e| e.category != "energy") {
             assert_eq!(e.count, 1, "GLC must be singleton for {}", e.name_en);
+            *glc_groups.entry(deck_copy_group(&e.name_en)).or_default() += e.count;
+            let (set_name, number, release_date, primary, types) = conn.query_row(
+                "SELECT COALESCE(set_name_en, ''), COALESCE(card_number, ''), COALESCE(release_date, ''), COALESCE(primary_element, ''), COALESCE(types, '') FROM cards WHERE id = ?1",
+                [&e.card_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?)),
+            ).unwrap();
+            assert!(!glc_banned_card(&e.name_en, &set_name, &number, &release_date),
+                "GLC deck included banned print {} {} {}", e.name_en, set_name, number);
+            let is_rule_box: i64 = conn.query_row(
+                &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = ?1", RULE_BOX_SQL),
+                [&e.card_id],
+                |row| row.get(0),
+            ).unwrap();
+            assert_eq!(is_rule_box, 0, "GLC deck included Rule Box card {}", e.name_en);
             if e.category == "pokemon" {
-                assert_eq!(e.element, "Вода", "GLC must be mono-element: {}", e.name_en);
+                let type_data = format!("{} {}", primary, types).to_lowercase();
+                assert!(type_data.contains("вода") || type_data.contains("water"),
+                    "GLC Pokémon must match Water type: {} ({})", e.name_en, type_data);
             }
+        }
+        for (group, count) in glc_groups {
+            assert!(count <= 1, "GLC errata/name group {} has {} copies", group, count);
         }
 
         // Pre-release 40
