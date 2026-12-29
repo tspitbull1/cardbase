@@ -2709,6 +2709,13 @@ mod tests {
         insert("exp_flapple_other", "Flapple", "D", "2020-08-01", "2020",
             r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "A different Flapple card effect.");
 
+        insert("glc_duskull_banned", "Duskull", "", "2019-11-01", "2019",
+            r#"{}"#, "Cosmic Eclipse", "83/236", "A duskull ability effect.");
+        insert("glc_duskull_reprint", "Duskull", "H", "2024-01-01", "2024",
+            r#"{}"#, "Different Set", "001/100", "A duskull ability effect.");
+        insert("glc_duskull_other", "Duskull", "H", "2024-01-01", "2024",
+            r#"{}"#, "Different Set", "002/100", "A different Duskull effect.");
+
         let standard_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("standard"));
         let mut standard_stmt = conn.prepare(&standard_sql).unwrap();
         let standard_ids: HashSet<String> = standard_stmt.query_map([], |row| row.get(0)).unwrap()
@@ -2728,6 +2735,14 @@ mod tests {
         assert!(!expanded_ids.contains("exp_forest_reprint"), "functionally identical reprint of a banned card must also be excluded");
         assert!(expanded_ids.contains("exp_forest_other_effect"), "same name with a different effect must not be banned by name alone");
         assert!(expanded_ids.contains("exp_flapple_other"), "different Flapple printing must not be banned by name alone");
+
+        let glc_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("glc"));
+        let mut glc_stmt = conn.prepare(&glc_sql).unwrap();
+        let glc_ids: HashSet<String> = glc_stmt.query_map([], |row| row.get(0)).unwrap()
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
+        assert!(!glc_ids.contains("glc_duskull_banned"));
+        assert!(!glc_ids.contains("glc_duskull_reprint"), "functionally identical GLC-banned reprint must also be excluded");
+        assert!(glc_ids.contains("glc_duskull_other"), "different Duskull effect must not be banned by name alone");
     }
 
     #[test]
