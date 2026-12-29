@@ -330,11 +330,13 @@ function sameFunctionalCardText(a: any, b: any): boolean {
   if (normalizedCardName(a?.name_en) !== normalizedCardName(b?.name_en)) return false;
   if (normalizedCardName(a?.supertype) !== normalizedCardName(b?.supertype)) return false;
   const fields = [
-    "card_subtype_en", "rules_summary", "rules_fixed", "attacks_json",
-    "ancient_trait_json", "hp", "types", "retreat_cost",
-    "weaknesses_str", "resistances_str",
+    "card_subtype_en", "attacks_json", "ancient_trait_json", "hp",
+    "types", "retreat_cost", "weaknesses_str", "resistances_str",
   ];
-  let hasComparableText = false;
+  const rulesA = String(a?.rules_fixed || a?.rules_summary || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const rulesB = String(b?.rules_fixed || b?.rules_summary || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (rulesA !== rulesB) return false;
+  let hasComparableText = Boolean(rulesA);
   for (const field of fields) {
     const av = String(a?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     const bv = String(b?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
