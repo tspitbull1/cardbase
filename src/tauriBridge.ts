@@ -310,6 +310,7 @@ function normalizedCardName(value: unknown): string {
   return String(value || "")
     .normalize("NFKC")
     .replace(/[’‘]/g, "'")
+    .replace(/é/g, "e")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
@@ -370,7 +371,7 @@ function isGlcBannedCard(c: any): boolean {
     return (set.includes("celestial storm") && startsNumber("133")) ||
       (set.includes("hidden fates") && (number === "sv85" || number.startsWith("sv85/")));
   }
-  if (name === "kyogre") return set.includes("shining fates") && startsNumber("21");
+  if (name === "kyogre") return set.includes("shining fates") && Number(number.split("/")[0]) === 21;
   if (name === "lysandre's trump card") {
     return set.includes("phantom forces") && (startsNumber("99") || startsNumber("118"));
   }
@@ -380,7 +381,7 @@ function isGlcBannedCard(c: any): boolean {
   }
   if (name === "oranguru") return set.includes("ultra prism") && startsNumber("114");
   if (name === "pokemon research lab") return set.includes("unified minds") && startsNumber("205");
-  if (name === "raikou") return set.includes("vivid voltage") && startsNumber("50");
+  if (name === "raikou") return set.includes("vivid voltage") && Number(number.split("/")[0]) === 50;
   if (name === "twin energy") return set.includes("rebel clash") && (startsNumber("174") || startsNumber("209"));
   return false;
 }
