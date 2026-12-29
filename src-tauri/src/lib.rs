@@ -1213,13 +1213,13 @@ fn generate_deck_in_conn(
             }
         };
 
-    let forbid_rule_box = is_glc || archetype == "no_rulebox" || mode == "prerelease";
+    let forbid_rule_box = is_glc || archetype == "no_rulebox";
     let mut format_where = if mode == "prerelease" {
         format_deck_where("standard")
     } else {
         format_deck_where(&mode)
     };
-    if forbid_rule_box && !is_glc && mode != "prerelease" {
+    if forbid_rule_box && !is_glc {
         format_where = format!("({}) AND NOT ({})", format_where, RULE_BOX_SQL);
     }
 
