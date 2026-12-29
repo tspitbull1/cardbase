@@ -963,7 +963,7 @@ export function buildWebDeck(
 
       const isVUnion = String(c.stage || "").toLowerCase().includes("v-union") || normName.includes("v-union");
       const isLegend = String(c.stage || "").toLowerCase().includes("legend") || normName.endsWith(" legend")
-        || String(c.card_subtype_en || "").toLowerCase().includes("legend");
+        || String(c.card_subtype_en || c.subtype || "").toLowerCase().includes("legend");
       if (category === "pokemon" && (isVUnion || isLegend)) continue; // Do not generate incomplete multi-card packages.
 
       const flags = isOnePerDeckFlags(c);
