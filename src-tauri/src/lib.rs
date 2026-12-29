@@ -87,8 +87,8 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%v-union%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
-    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'ace spec', 'prism star') \
-    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
+    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'break', 'v-union', 'ace spec', 'prism star') \
+    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'BREAK-еволюція') \
 )";
 
 const EXPANDED_BAN_SQL: &str = "(\
