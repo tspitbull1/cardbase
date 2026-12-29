@@ -1137,6 +1137,12 @@ fn deck_copy_name_key(name: &str) -> String {
     if normalized.starts_with("professor's research") {
         return "professor's research".to_string();
     }
+    if normalized.starts_with("professor sycamore") {
+        return "professor sycamore".to_string();
+    }
+    if normalized.starts_with("professor juniper") {
+        return "professor juniper".to_string();
+    }
     if normalized.starts_with("boss's orders") {
         return "boss's orders".to_string();
     }
