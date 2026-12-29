@@ -1481,7 +1481,8 @@ fn generate_deck_in_conn(
         for row in rows {
             let (primary, types_json) = row.map_err(|e| e.to_string())?;
             if !primary.trim().is_empty() {
-                available_elements.insert(primary.trim().to_string());
+                let canonical = element_english_name(primary.trim()).unwrap_or(primary.trim());
+                available_elements.insert(canonical.to_string());
             }
             if let Ok(serde_json::Value::Array(values)) = serde_json::from_str::<serde_json::Value>(&types_json) {
                 for value in values {
@@ -1494,7 +1495,8 @@ fn generate_deck_in_conn(
                         None
                     };
                     if let Some(element) = found.filter(|element| !element.trim().is_empty()) {
-                        available_elements.insert(element.trim().to_string());
+                        let canonical = element_english_name(element.trim()).unwrap_or(element.trim());
+                        available_elements.insert(canonical.to_string());
                     }
                 }
             }
