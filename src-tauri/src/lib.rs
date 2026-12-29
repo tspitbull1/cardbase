@@ -1484,6 +1484,10 @@ fn generate_deck_in_conn(
     let mut group_counts: HashMap<String, usize> = HashMap::new();
     let mut group_name_choices: HashMap<String, String> = HashMap::new();
     let mut selected_pokemon_names: HashSet<String> = HashSet::new();
+    let mut required_trainer_names: HashSet<String> = HashSet::new();
+    let sup_need = target_trainer / 3;
+    let item_need = target_trainer - sup_need;
+    let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
     let mut ace_spec_used = false;
     let mut radiant_used = false;
     let mut prism_used = HashSet::new();
@@ -1493,9 +1497,12 @@ fn generate_deck_in_conn(
     };
 
     let mut add_cards_from_pool =
-        |pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
+        |mut pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
             if needed == 0 {
                 return 0;
+            }
+            if cat == "trainer" {
+                pool.sort_by_key(|c| !required_trainer_names.contains(&normalized_card_name(&c.name_en)));
             }
             let mut added = 0;
             for c in pool {
@@ -1509,14 +1516,33 @@ fn generate_deck_in_conn(
                 if cat == "pokemon" {
                     let parent = normalized_card_name(&c.evolves_from);
                     let stage = c.stage.to_lowercase();
+                    let is_restored = stage.contains("відновлен") || stage.contains("restored");
                     let is_evolution = stage.contains("стадія 1") || stage.contains("стадія 2")
                         || stage.contains("stage 1") || stage.contains("stage 2")
-                        || stage.contains("vmax") || stage.contains("vstar") || stage.contains("mega");
-                    let is_restored = stage.contains("відновлен") || stage.contains("restored");
-                    if (is_evolution && parent.is_empty())
-                        || (!parent.is_empty() && !selected_pokemon_names.contains(&parent) && !is_restored)
-                    {
+                        || stage.contains("vmax") || stage.contains("vstar") || stage.contains("mega")
+                        || is_restored;
+                    if is_evolution && parent.is_empty() {
                         continue;
+                    }
+                    if !parent.is_empty() && !selected_pokemon_names.contains(&parent) {
+                        if !is_restored || (required_trainer_names.len() >= item_need && !required_trainer_names.contains(&parent)) {
+                            continue;
+                        }
+                        let fossil_sql = format!(
+                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(TRIM(COALESCE(c.name_en, ''))) = ? AND ({}) AND ({}))",
+                            item_where, common_where
+                        );
+                        let mut fossil_params = vec![SqlValue::Text(parent.clone())];
+                        fossil_params.extend(year_params.clone());
+                        let fossil_exists: i64 = conn.query_row(
+                            &fossil_sql,
+                            params_from_iter(fossil_params),
+                            |row| row.get(0),
+                        ).unwrap_or(0);
+                        if fossil_exists == 0 {
+                            continue;
+                        }
+                        required_trainer_names.insert(parent.clone());
                     }
                 }
                 let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
@@ -1655,14 +1681,7 @@ fn generate_deck_in_conn(
 
     // 2. Trainers: only candidates inside the selected format and year range.
     let copies_trainer = if is_glc { 1 } else { 2 };
-    let sup_need = target_trainer / 3;
-    let item_need = target_trainer - sup_need;
-
     let sup_where = format!("supertype IN ('Тренер', 'Trainer') AND {}", SUPPORTER_SQL);
-    let item_where = format!(
-        "supertype IN ('Тренер', 'Trainer') AND NOT {}",
-        SUPPORTER_SQL
-    );
     let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
 
     let mut tr_added = add_cards_from_pool(
@@ -1697,6 +1716,13 @@ fn generate_deck_in_conn(
             "Недостатньо легальних карт Тренерів: {}/{}. Послабте фільтри року.",
             tr_added, target_trainer
         ));
+    }
+    for required_name in &required_trainer_names {
+        if !entries.iter().any(|entry| entry.category == "trainer"
+            && normalized_card_name(&entry.name_en) == *required_name)
+        {
+            return Err(format!("Для Restored Pokémon потрібна карта-предмет: {}", required_name));
+        }
     }
 
     // 3. Basic Energy: Basic Energy is unlimited, but the selected printing must obey
