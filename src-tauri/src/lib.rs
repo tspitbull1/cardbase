@@ -2796,8 +2796,9 @@ mod tests {
                CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) < 2024)) \
              AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": true%' \
                   OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": \"legal\"%') \
-             AND NOT ({})",
-            reprint
+             AND NOT ({}) AND NOT ({})",
+            reprint,
+            TOURNAMENT_ILLEGAL_SQL
         );
         let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", stale_where);
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
@@ -2824,8 +2825,9 @@ mod tests {
              WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010 \
                AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": true%' \
                     OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": \\"legal\\"%') \
-               AND NOT ({})",
-            reprint
+               AND NOT ({}) AND NOT ({})",
+            reprint,
+            TOURNAMENT_ILLEGAL_SQL
         );
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
         assert_eq!(
