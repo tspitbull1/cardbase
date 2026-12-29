@@ -1,7 +1,7 @@
 mod offline_cache;
 mod pricing;
 
-use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
+use rusqlite::{Connection, Result, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -144,7 +144,8 @@ fn read_existing_favorites(db_path: &Path) -> Vec<String> {
         return Vec::new();
     };
     let _ = conn.busy_timeout(Duration::from_secs(5));
-    let Ok(mut stmt) = conn.prepare("SELECT id FROM cards WHERE COALESCE(is_favorite, 0) = 1") else {
+    let Ok(mut stmt) = conn.prepare("SELECT id FROM cards WHERE COALESCE(is_favorite, 0) = 1")
+    else {
         return Vec::new();
     };
     let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
@@ -173,10 +174,7 @@ fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
 }
 
 fn is_valid_db_file(path: &Path) -> bool {
-    path.is_file()
-        && fs::metadata(path)
-            .map(|m| m.len() > 4096)
-            .unwrap_or(false)
+    path.is_file() && fs::metadata(path).map(|m| m.len() > 4096).unwrap_or(false)
 }
 
 fn configure_db_once(db_path: &Path) {
@@ -409,7 +407,10 @@ fn default_back_data_url() -> String {
     DEFAULT_BACK_DATA_URL
         .get_or_init(|| {
             const DEFAULT_BACK_BYTES: &[u8] = include_bytes!("../assets/backs/card_back.webp");
-            format!("data:image/webp;base64,{}", base64_encode(DEFAULT_BACK_BYTES))
+            format!(
+                "data:image/webp;base64,{}",
+                base64_encode(DEFAULT_BACK_BYTES)
+            )
         })
         .clone()
 }
@@ -417,7 +418,10 @@ fn default_back_data_url() -> String {
 fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
     if let Some(r) = raw_val {
         let clean = r.trim();
-        if clean.starts_with("data:image") || clean.starts_with("http://") || clean.starts_with("https://") {
+        if clean.starts_with("data:image")
+            || clean.starts_with("http://")
+            || clean.starts_with("https://")
+        {
             return Some(clean.to_string());
         }
     }
@@ -452,7 +456,11 @@ fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
                 return Some(default_back_data_url());
             }
             if offline_cache::direct_tcgdex_set(set_code).is_some() {
-                if let Some(first) = offline_cache::build_tcgdex_image_candidates(set_code, clean_num).into_iter().next() {
+                if let Some(first) =
+                    offline_cache::build_tcgdex_image_candidates(set_code, clean_num)
+                        .into_iter()
+                        .next()
+                {
                     return Some(first);
                 }
             }
@@ -679,7 +687,10 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 _ => None,
             };
             if let Some(k) = key {
-                v_clauses.push(format!("COALESCE(variants_json, '') LIKE '%\"{}\": true%'", k));
+                v_clauses.push(format!(
+                    "COALESCE(variants_json, '') LIKE '%\"{}\": true%'",
+                    k
+                ));
             }
         }
         if !v_clauses.is_empty() {
@@ -777,7 +788,8 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                         SUPPORTER_SQL
                     ));
                 }
-                "Тренери: Предмети та Інструменти (без ліміту)" => {
+                "Тренери: Предмети та Інструменти (без ліміту)" =>
+                {
                     r_clauses.push(format!(
                         "(supertype IN ('Тренер', 'Trainer') AND NOT {} AND NOT {})",
                         SUPPORTER_SQL, STADIUM_SQL
@@ -1250,7 +1262,10 @@ fn generate_deck_in_conn(
     let item_need = target_trainer - sup_need;
 
     let sup_where = format!("supertype IN ('Тренер', 'Trainer') AND {}", SUPPORTER_SQL);
-    let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
+    let item_where = format!(
+        "supertype IN ('Тренер', 'Trainer') AND NOT {}",
+        SUPPORTER_SQL
+    );
     let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
 
     let mut tr_added = add_cards_from_pool(
@@ -1624,7 +1639,9 @@ mod commands {
 
         #[cfg(desktop)]
         {
-            window.set_always_on_top(pinned).map_err(|e| e.to_string())?;
+            window
+                .set_always_on_top(pinned)
+                .map_err(|e| e.to_string())?;
 
             #[cfg(target_os = "linux")]
             {
@@ -1768,7 +1785,10 @@ mod commands {
         let card_count = if ready {
             open_db_at(&db_path)
                 .ok()
-                .and_then(|c| c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0)).ok())
+                .and_then(|c| {
+                    c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0))
+                        .ok()
+                })
                 .unwrap_or(0)
         } else {
             0
@@ -1987,13 +2007,28 @@ mod tests {
     #[test]
     fn test_one_per_deck_special_card_limits() {
         // Gold Star / Shining cards do not have a blanket one-copy deck limit.
-        assert_eq!(one_per_deck_flags("Charizard ☆", "Pokémon", ""), (false, false, false));
-        assert_eq!(one_per_deck_flags("Shining Charizard", "Pokémon", ""), (false, false, false));
+        assert_eq!(
+            one_per_deck_flags("Charizard ☆", "Pokémon", ""),
+            (false, false, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Shining Charizard", "Pokémon", ""),
+            (false, false, false)
+        );
 
         // These special categories remain separately constrained.
-        assert_eq!(one_per_deck_flags("Radiant Charizard", "Pokémon", ""), (true, false, false));
-        assert_eq!(one_per_deck_flags("Mew", "ACE SPEC", ""), (false, true, false));
-        assert_eq!(one_per_deck_flags("Giratina ◇", "Pokémon", ""), (false, false, true));
+        assert_eq!(
+            one_per_deck_flags("Radiant Charizard", "Pokémon", ""),
+            (true, false, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Mew", "ACE SPEC", ""),
+            (false, true, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Giratina ◇", "Pokémon", ""),
+            (false, false, true)
+        );
     }
 
     #[test]
@@ -2021,7 +2056,11 @@ mod tests {
         let mut f_ability = CardFilter::default();
         f_ability.game_rules = vec!["Покемони зі Здібністю (Ability)".to_string()];
         let ab_cnt = count_matching(&conn, &f_ability);
-        assert!(ab_cnt > 2500, "expected >2500 ability cards, got {}", ab_cnt);
+        assert!(
+            ab_cnt > 2500,
+            "expected >2500 ability cards, got {}",
+            ab_cnt
+        );
 
         let mut f_sup = CardFilter::default();
         f_sup.game_rules = vec!["Тренери: Підтримка (Supporter, 1 за хід)".to_string()];
@@ -2060,7 +2099,11 @@ mod tests {
         let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
         assert_eq!(std_sum, 60);
         for e in std_deck.entries.iter().filter(|e| e.category != "energy") {
-            assert!(e.count <= 4, "Standard copy limit exceeded for {}", e.name_en);
+            assert!(
+                e.count <= 4,
+                "Standard copy limit exceeded for {}",
+                e.name_en
+            );
         }
 
         // GLC 60 mono-element singleton, 0 Rule Box
@@ -2159,17 +2202,29 @@ mod tests {
     #[test]
     fn test_tcgdex_fallback_candidates_and_mime() {
         let me1 = offline_cache::build_tcgdex_image_candidates("me1", "1");
-        assert!(me1.iter().any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp"));
+        assert!(
+            me1.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp")
+        );
         let sv85 = offline_cache::build_tcgdex_image_candidates("sv8pt5", "15");
-        assert!(sv85.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp"));
+        assert!(
+            sv85.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp")
+        );
         let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
-        assert!(rsv.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp"));
+        assert!(
+            rsv.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp")
+        );
 
         assert!(offline_cache::is_no_scan_set("me55c"));
         assert!(offline_cache::is_no_scan_set("mcd14"));
         assert!(offline_cache::build_tcgdex_image_candidates("me55c", "1").is_empty());
         let me55 = offline_cache::build_tcgdex_image_candidates("me55", "1");
-        assert_eq!(me55.first().map(String::as_str), Some("https://assets.tcgdex.net/en/me/30th/001/high.webp"));
+        assert_eq!(
+            me55.first().map(String::as_str),
+            Some("https://assets.tcgdex.net/en/me/30th/001/high.webp")
+        );
         assert_eq!(
             resolve_card_image("me3-1", None).as_deref(),
             Some("https://assets.tcgdex.net/en/me/me03/001/high.webp")
@@ -2185,8 +2240,17 @@ mod tests {
                 .unwrap_or(false)
         );
 
-        assert_eq!(offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp");
-        assert_eq!(offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
-        assert_eq!(offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]), "image/png");
+        assert_eq!(
+            offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"),
+            "image/webp"
+        );
+        assert_eq!(
+            offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            "image/jpeg"
+        );
+        assert_eq!(
+            offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]),
+            "image/png"
+        );
     }
 }
