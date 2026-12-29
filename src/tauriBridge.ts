@@ -1058,7 +1058,7 @@ export function buildWebDeck(
   }
 
   for (const requiredName of requiredTrainerNames) {
-    if (!entries.some((entry) => entry.category === "trainer" && [entry.name_en, entry.name_uk, entry.name_ua].some((name) => normalizedCardName(name || "") === requiredName))) {
+    if (!entries.some((entry) => entry.category === "trainer" && [entry.name_en, entry.name_uk].some((name) => normalizedCardName(name || "") === requiredName))) {
       throw new Error(`Для Restored Pokémon потрібна карта-предмет: ${requiredName}`);
     }
   }
