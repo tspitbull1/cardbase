@@ -5,6 +5,7 @@ use rusqlite::{Connection, Result, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
@@ -337,6 +338,22 @@ fn install_database_copy(source: &Path, destination: &Path, fav_ids: &[String]) 
     Ok(())
 }
 
+fn database_fingerprint(path: &Path) -> String {
+    use std::io::Read;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Ok(mut file) = fs::File::open(path) {
+        let mut buffer = [0u8; 65536];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => hasher.write(&buffer[..n]),
+                Err(_) => break,
+            }
+        }
+    }
+    format!("{}-{:016x}", env!("CARGO_PKG_VERSION"), hasher.finish())
+}
+
 fn init_db_path(app: &tauri::App) -> PathBuf {
     if let Some(p) = DB_PATH.get() {
         return p.clone();
@@ -345,7 +362,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
     let resolved = (|| {
         if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
             let p = PathBuf::from(env_path.trim());
-            if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
+            if !p.as_os_str().is_empty() && validate_sqlite_db(&p).is_ok() {
                 return p;
             }
         }
@@ -360,11 +377,9 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
         let bundled_db = find_bundled_db(res_dir.as_deref());
 
         if let Some(ref bdb) = bundled_db {
-            let stamp = fs::metadata(bdb)
-                .map(|m| format!("{}-{}", m.len(), env!("CARGO_PKG_VERSION")))
-                .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+            let stamp = database_fingerprint(bdb);
 
-            if !is_valid_db_file(&user_db) {
+            if validate_sqlite_db(&user_db).is_err() {
                 if fs::create_dir_all(&user_data_dir).is_ok()
                     && install_database_copy(bdb, &user_db, &[]).is_ok()
                 {
