@@ -335,14 +335,18 @@ function functionalCardSignature(c: any): string | null {
     .replace(/\s+/g, " ").toLowerCase();
   // The official Tournament Handbook explicitly recognizes the two Copycat wordings as equivalent.
   const rules = name === "copycat" ? "copycat:functionally-identical-effect" : rawRules;
-  const fields = ["card_subtype_en", "attacks_json", "ancient_trait_json", "hp", "types",
+  const rawSubtype = normalizedCardName(c?.card_subtype_en);
+  // Since Scarlet & Violet, Pokémon Tools have their own subtype; older prints were Items.
+  const subtype = (supertype === "trainer" || supertype === "тренер") &&
+    ["item", "tool", "pokemon tool"].includes(rawSubtype) ? "trainer-item-tool" : rawSubtype;
+  const fields = ["attacks_json", "ancient_trait_json", "hp", "types",
     "retreat_cost", "weaknesses_str", "resistances_str"];
   const values = fields.map((field) => String(c?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase());
   const hasComparableText = Boolean(rules) ||
     fields.some((field, i) => field !== "card_subtype_en" && Boolean(values[i])) ||
     supertype === "energy" || supertype === "енергія";
   if (!hasComparableText) return null;
-  return JSON.stringify([name, supertype, rules, ...values]);
+  return JSON.stringify([name, supertype, subtype, rules, ...values]);
 }
 
 function cardSetName(c: any): string {
