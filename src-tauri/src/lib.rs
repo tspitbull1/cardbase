@@ -1231,9 +1231,10 @@ fn generate_deck_in_conn(
 
     let mut entries: Vec<DeckEntry> = Vec::new();
     let mut name_counts: HashMap<String, usize> = HashMap::new();
+    let mut group_counts: HashMap<String, usize> = HashMap::new();
     let mut ace_spec_used = false;
     let mut radiant_used = false;
-    let mut prism_used = std::collections::HashSet::new();
+    let mut prism_used = HashSet::new();
 
     let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool) {
         one_per_deck_flags(&c.name_en, &c.subtype, &c.rules_summary)
@@ -1263,14 +1264,18 @@ fn generate_deck_in_conn(
                 if is_prism && prism_used.contains(&norm_name) {
                     continue;
                 }
-                let is_single = is_rad || is_ace || is_prism;
+
+                let group = deck_copy_group(&norm_name);
+                let group_count = *group_counts.get(&group).unwrap_or(&0);
                 let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
+                let is_single = is_rad || is_ace || is_prism;
                 let max_for_card = if is_single { 1 } else { max_copies_default };
-                if cur_cnt >= max_for_card {
+                let max_for_group = if is_glc { 1 } else { max_copies_default };
+                if cur_cnt >= max_for_card || group_count >= max_for_group {
                     continue;
                 }
 
-                let rem_slot = max_for_card - cur_cnt;
+                let rem_slot = (max_for_card - cur_cnt).min(max_for_group - group_count);
                 let rem_need = needed - added;
                 let take = preferred_copies.min(rem_slot).min(rem_need).max(1);
 
@@ -1284,6 +1289,7 @@ fn generate_deck_in_conn(
                     prism_used.insert(norm_name.clone());
                 }
                 name_counts.insert(norm_name, cur_cnt + take);
+                group_counts.insert(group, group_count + take);
 
                 if let Some(existing) = entries.iter_mut().find(|e| e.card_id == c.id) {
                     existing.count += take;
