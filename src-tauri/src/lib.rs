@@ -240,6 +240,31 @@ fn is_valid_db_file(path: &Path) -> bool {
     path.is_file() && fs::metadata(path).map(|m| m.len() > 4096).unwrap_or(false)
 }
 
+fn validate_sqlite_db(path: &Path) -> Result<(), String> {
+    if !is_valid_db_file(path) {
+        return Err("Завантажена база даних порожня або замала".to_string());
+    }
+    let conn = Connection::open(path).map_err(|e| format!("Не вдалося відкрити тимчасову БД: {}", e))?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let integrity: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|e| format!("SQLite quick_check failed: {}", e))?;
+    if integrity.to_lowercase() != "ok" {
+        return Err(format!("SQLite integrity check returned: {}", integrity));
+    }
+    let _: i64 = conn.query_row("SELECT COUNT(*) FROM cards", [], |row| row.get(0))
+        .map_err(|e| format!("У базі немає коректної таблиці cards: {}", e))?;
+    let mut stmt = conn.prepare("PRAGMA table_info(cards)").map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?;
+    let columns: HashSet<String> = rows.collect::<Result<HashSet<_>>>().map_err(|e| e.to_string())?;
+    for required in ["id", "name_en", "supertype", "regulation_mark", "legalities_json",
+        "release_date", "release_year", "types", "evolves_from", "stage", "card_number", "set_name_en"] {
+        if !columns.contains(required) {
+            return Err(format!("У завантаженій БД відсутня обов'язкова колонка: {}", required));
+        }
+    }
+    Ok(())
+}
+
 fn configure_db_once(db_path: &Path) {
     if !is_valid_db_file(db_path) {
         return;
@@ -2107,30 +2132,67 @@ mod commands {
                 }
                 std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| e.to_string())?;
             }
+            out.sync_all().map_err(|e| e.to_string())?;
             Ok(())
         })
         .await
         .map_err(|e| e.to_string())??;
 
+        if let Err(err) = validate_sqlite_db(&tmp_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("Перевірка завантаженої БД не пройдена: {}", err));
+        }
+
+        // Exclusive lifecycle lock waits for all shared and background readers to close.
+        let _lifecycle = db_write_guard()?;
         state.reset();
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
         let _ = fs::remove_file(db_path.with_extension("db-shm"));
-        fs::rename(&tmp_path, &db_path).map_err(|e| e.to_string())?;
+
+        let backup_path = db_path.with_extension("db.bak");
+        let _ = fs::remove_file(&backup_path);
+        let had_existing = db_path.exists();
+        if had_existing {
+            fs::rename(&db_path, &backup_path)
+                .map_err(|e| format!("Не вдалося створити резервну копію БД: {}", e))?;
+        }
+
+        if let Err(err) = fs::rename(&tmp_path, &db_path) {
+            if had_existing {
+                let _ = fs::rename(&backup_path, &db_path);
+            }
+            return Err(format!("Не вдалося атомарно замінити БД: {}", err));
+        }
+
+        if let Err(err) = validate_sqlite_db(&db_path) {
+            let _ = fs::remove_file(&db_path);
+            if had_existing {
+                let _ = fs::rename(&backup_path, &db_path);
+            }
+            return Err(format!("Нова БД не пройшла повторну перевірку: {}", err));
+        }
+
         configure_db_once(&db_path);
         restore_favorites(&db_path, &existing_favs);
+        let _ = fs::remove_file(&backup_path);
+        drop(_lifecycle);
         Ok(get_db_status())
     }
 
     #[tauri::command]
     pub fn delete_local_database(state: tauri::State<'_, DbState>) -> Result<DbStatus, String> {
+        let _lifecycle = db_write_guard()?;
         state.reset();
         let db_path = get_db_path();
-        let _ = fs::remove_file(&db_path);
+        if db_path.exists() {
+            fs::remove_file(&db_path).map_err(|e| format!("Не вдалося видалити БД: {}", e))?;
+        }
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
         let _ = fs::remove_file(db_path.with_extension("db-shm"));
         if let Some(parent) = db_path.parent() {
             let _ = fs::remove_file(parent.join(".guppy_db_stamp"));
         }
+        drop(_lifecycle);
         Ok(get_db_status())
     }
 
