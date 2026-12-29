@@ -669,10 +669,10 @@ jobs:
           EOF
           chmod +x "${RUNNER_TEMP}/run_emu_tests.sh"
 
-      - name: Boot Android 14 (API 34) emulator and test both APKs
+      - name: Boot Android API ${{ matrix.api_level }} emulator and test both APKs
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api_level: ${{ matrix.api_level }}
+          api-level: ${{ matrix.api_level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
