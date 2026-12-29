@@ -260,8 +260,12 @@ fn validate_sqlite_db(path: &Path) -> Result<(), String> {
     let mut stmt = conn.prepare("PRAGMA table_info(cards)").map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?;
     let columns: HashSet<String> = rows.collect::<Result<HashSet<_>>>().map_err(|e| e.to_string())?;
-    for required in ["id", "name_en", "supertype", "regulation_mark", "legalities_json",
-        "release_date", "release_year", "types", "evolves_from", "stage", "card_number", "set_name_en"] {
+    for required in [
+        "id", "name_en", "name_uk", "supertype", "card_subtype_en", "regulation_mark", "legalities_json",
+        "release_date", "release_year", "types", "primary_element", "evolves_from", "stage",
+        "card_number", "set_name_en", "rules_fixed", "rules_summary", "attacks_json",
+        "ancient_trait_json", "hp", "retreat_cost", "weaknesses_str", "resistances_str",
+    ] {
         if !columns.contains(required) {
             return Err(format!("У завантаженій БД відсутня обов'язкова колонка: {}", required));
         }
