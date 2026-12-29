@@ -127,7 +127,9 @@ const TOURNAMENT_ILLEGAL_SQL: &str = "(\
     LOWER(COALESCE(rules_summary, '')) LIKE '%may not be used in official tournaments%' OR \
     LOWER(COALESCE(rules_fixed, '')) LIKE '%may not be used in official tournaments%' OR \
     LOWER(COALESCE(rules_summary, '')) LIKE '%not legal for official tournament play%' OR \
-    LOWER(COALESCE(rules_fixed, '')) LIKE '%not legal for official tournament play%'\
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%not legal for official tournament play%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%не можна використовувати в офіційних турнірах%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%не можна використовувати в офіційних турнірах%'\
 )";
 
 const GLC_BAN_SQL: &str = "(\
