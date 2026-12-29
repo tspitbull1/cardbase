@@ -951,7 +951,7 @@ export function buildWebDeck(
           if (!isRestored || (!requiredTrainerNames.has(parent) && requiredTrainerNames.size >= itemNeed)) continue;
           const fossilExists = commonPool.some((candidate) =>
             isTrainerCard(candidate) && !isSupporterTrainer(candidate) && !isStadiumTrainer(candidate) &&
-            normalizedCardName(candidate.name_en || candidate.name_uk || candidate.name_ua || "") === parent
+            [candidate.name_en, candidate.name_uk, candidate.name_ua].some((name) => normalizedCardName(name || "") === parent)
           );
           if (!fossilExists) continue;
           requiredParent = parent;
