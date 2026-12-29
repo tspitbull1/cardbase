@@ -2582,6 +2582,14 @@ mod tests {
         for (english, ukrainian) in labels {
             assert_eq!(element_ukrainian_name(english), ukrainian);
         }
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (supertype TEXT, primary_element TEXT, types TEXT);
+             INSERT INTO cards VALUES ('Pokémon', 'Вогонь', '[\"Fire\",\"Water\"]');"
+        ).unwrap();
+        let options = distinct_card_elements(&conn);
+        assert!(options.contains(&"Вогонь".to_string()));
+        assert!(options.contains(&"Вода".to_string()), "secondary types must be available in filters");
     }
 
     #[test]
