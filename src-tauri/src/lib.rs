@@ -1112,14 +1112,14 @@ fn generate_deck_in_conn(
         .clone()
         .unwrap_or_else(|| "balanced".to_string())
         .to_lowercase();
-    let (target_poke, target_trainer, target_energy): (usize, usize, usize) =
+    let (target_poke, target_trainer): (usize, usize) =
         if mode == "prerelease" {
-            (14, 12, 14)
+            (14, 12)
         } else {
             match archetype.as_str() {
-                "aggro" => (18, 28, 14),
-                "evolution" => (18, 30, 12),
-                _ => (15, 31, 14),
+                "aggro" => (18, 28),
+                "evolution" => (18, 30),
+                _ => (15, 31),
             }
         };
 
@@ -1160,16 +1160,16 @@ fn generate_deck_in_conn(
 
     let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
     if chosen_elem.is_empty() || chosen_elem.eq_ignore_ascii_case("auto") {
+        let type_sql = format!(
+            "SELECT c.primary_element FROM cards c \
+             WHERE ({}) AND c.supertype IN ('Покемон', 'Pokémon') \
+               AND TRIM(COALESCE(c.primary_element, '')) <> '' \
+             GROUP BY c.primary_element ORDER BY RANDOM() LIMIT 1",
+            common_where
+        );
         chosen_elem = conn
-            .query_row(
-                "SELECT primary_element FROM cards \
-                 WHERE supertype IN ('Покемон', 'Pokémon') \
-                   AND TRIM(COALESCE(primary_element, '')) <> '' \
-                 GROUP BY primary_element ORDER BY RANDOM() LIMIT 1",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .map_err(|e| format!("Не вдалося визначити доступний тип Pokémon: {}", e))?;
+            .query_row(&type_sql, params_from_iter(year_params.clone()), |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Не знайдено тип Pokémon у вибраному форматі/діапазоні: {}", e))?;
     }
     let element_en = element_english_name(&chosen_elem)
         .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
@@ -1487,6 +1487,12 @@ fn generate_deck_in_conn(
     }
 
     let total_cards = poke_added + tr_added + en_added;
+    if total_cards != target_total {
+        return Err(format!(
+            "Не вдалося зібрати повну колоду: {}/{}. Послабте фільтри року або змініть тип/архетип.",
+            total_cards, target_total
+        ));
+    }
     Ok(GeneratedDeckResult {
         mode_id: mode,
         total_cards,
