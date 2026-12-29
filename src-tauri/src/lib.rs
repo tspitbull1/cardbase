@@ -2695,6 +2695,40 @@ mod tests {
     }
 
     #[test]
+    fn test_wal_allows_concurrent_independent_connections() {
+        let path = std::env::temp_dir().join(format!("cardbase-concurrency-{}.db", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE writes (id INTEGER PRIMARY KEY);").unwrap();
+        drop(conn);
+
+        let mut workers = Vec::new();
+        for worker in 0..8 {
+            let path = path.clone();
+            workers.push(std::thread::spawn(move || {
+                let _lifecycle = db_read_guard().unwrap();
+                let conn = Connection::open(path).unwrap();
+                conn.busy_timeout(Duration::from_secs(5)).unwrap();
+                for n in 0..50 {
+                    let id = worker * 50 + n;
+                    conn.execute("INSERT INTO writes (id) VALUES (?1)", [id]).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+
+        let conn = Connection::open(&path).unwrap();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM writes", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 400);
+        drop(conn);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("db-wal"));
+        let _ = fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
     fn test_db_lifecycle_writer_waits_for_active_reader() {
         let reader = db_read_guard().unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::channel();
@@ -2705,6 +2739,7 @@ mod tests {
             acquired_tx.send(()).unwrap();
         });
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        std::thread::sleep(Duration::from_millis(25));
         assert!(acquired_rx.try_recv().is_err(), "exclusive lifecycle lock must wait while a reader is active");
         drop(reader);
         acquired_rx.recv_timeout(Duration::from_secs(5)).unwrap();
