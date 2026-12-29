@@ -875,7 +875,7 @@ fn search_cards_in_conn(
     let sql = if q_lower.is_empty() {
         format!(
             "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
-             FROM cards
+             FROM cards c
              WHERE ({})
              ORDER BY {}
              LIMIT 60",
@@ -1547,7 +1547,7 @@ mod commands {
             if !excl.is_empty() {
                 let placeholders = vec!["?"; excl.len()].join(", ");
                 let sql = format!(
-                    "SELECT {} FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                    "SELECT {} FROM cards c WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
                     CARD_SELECT_COLS, placeholders
                 );
                 let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
@@ -1579,7 +1579,7 @@ mod commands {
                 if !excl.is_empty() {
                     let placeholders = vec!["?"; excl.len()].join(", ");
                     let sql_excl = format!(
-                        "SELECT {} FROM cards WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                        "SELECT {} FROM cards c WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
                         CARD_SELECT_COLS, where_sql, placeholders
                     );
                     let mut params_excl = params.clone();
@@ -1596,7 +1596,7 @@ mod commands {
                 );
                 query_card_by_sql(conn, &sql, params)
             } else {
-                let count_sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
+                let count_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
                 let total: usize = conn
                     .query_row(&count_sql, params_from_iter(params.clone()), |row| {
                         row.get::<_, i64>(0)
@@ -1609,7 +1609,7 @@ mod commands {
                 let offset = seq_index % total;
                 params.push(SqlValue::Integer(offset as i64));
                 let sql = format!(
-                    "SELECT {} FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
+                    "SELECT {} FROM cards c WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
                     CARD_SELECT_COLS, where_sql, order_sql
                 );
                 query_card_by_sql(conn, &sql, params)
