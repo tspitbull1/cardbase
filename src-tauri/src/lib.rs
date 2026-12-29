@@ -228,6 +228,13 @@ fn configure_db_once(db_path: &Path) {
         let _ = conn.busy_timeout(Duration::from_secs(5));
         let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
         ensure_favorite_column(&conn);
+        // Expression indexes keep exact-name reprint/ban checks from degenerating into full scans.
+        let _ = conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_cards_normalized_name ON cards(LOWER(TRIM(name_en))); \
+             CREATE INDEX IF NOT EXISTS idx_cards_regulation_mark ON cards(regulation_mark); \
+             CREATE INDEX IF NOT EXISTS idx_cards_release_date ON cards(release_date); \
+             CREATE INDEX IF NOT EXISTS idx_cards_set_card_number ON cards(set_name_en, card_number);"
+        );
     }
 }
 
