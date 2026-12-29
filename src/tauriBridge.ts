@@ -321,8 +321,8 @@ function deckCopyGroup(name: unknown): string {
 function sameFunctionalCardText(a: any, b: any): boolean {
   if (normalizedCardName(a?.name_en) !== normalizedCardName(b?.name_en)) return false;
   if (normalizedCardName(a?.supertype) !== normalizedCardName(b?.supertype)) return false;
-  const rulesA = String(a?.rules_fixed || a?.rules_summary || "").replace(/\s+/g, " ").trim().toLowerCase();
-  const rulesB = String(b?.rules_fixed || b?.rules_summary || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const rulesA = (String(a?.rules_fixed || "").trim() || String(a?.rules_summary || "").trim()).replace(/\s+/g, " ").toLowerCase();
+  const rulesB = (String(b?.rules_fixed || "").trim() || String(b?.rules_summary || "").trim()).replace(/\s+/g, " ").toLowerCase();
   if (rulesA !== rulesB) return false;
   const fields = ["card_subtype_en", "attacks_json", "ancient_trait_json", "hp", "types",
     "retreat_cost", "weaknesses_str", "resistances_str"];
