@@ -199,10 +199,7 @@ fn find_bundled_db(resource_dir: Option<&Path>) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn read_existing_favorites(db_path: &Path) -> Vec<String> {
-    let Ok(_lifecycle) = db_read_guard() else {
-        return Vec::new();
-    };
+fn read_existing_favorites_unlocked(db_path: &Path) -> Vec<String> {
     let Ok(conn) = Connection::open(db_path) else {
         return Vec::new();
     };
@@ -215,6 +212,13 @@ fn read_existing_favorites(db_path: &Path) -> Vec<String> {
         return Vec::new();
     };
     rows.flatten().collect()
+}
+
+fn read_existing_favorites(db_path: &Path) -> Vec<String> {
+    let Ok(_lifecycle) = db_read_guard() else {
+        return Vec::new();
+    };
+    read_existing_favorites_unlocked(db_path)
 }
 
 fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
@@ -2160,11 +2164,6 @@ mod commands {
         }
         let gz_bytes = resp.bytes().await.map_err(|e| e.to_string())?;
         let tmp_path = db_path.with_extension("db.tmp");
-        let existing_favs = if is_valid_db_file(&db_path) {
-            read_existing_favorites(&db_path)
-        } else {
-            Vec::new()
-        };
 
         let tmp_clone = tmp_path.clone();
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -2192,6 +2191,11 @@ mod commands {
 
         // Exclusive lifecycle lock waits for all shared and background readers to close.
         let _lifecycle = db_write_guard()?;
+        let existing_favs = if is_valid_db_file(&db_path) {
+            read_existing_favorites_unlocked(&db_path)
+        } else {
+            Vec::new()
+        };
         state.reset();
         checkpoint_db_file(&db_path);
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
