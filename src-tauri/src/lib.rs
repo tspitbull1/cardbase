@@ -1095,6 +1095,17 @@ fn normalized_card_name(value: &str) -> String {
         .join(" ")
 }
 
+fn deck_copy_name_key(name: &str) -> String {
+    let normalized = normalized_card_name(name);
+    if normalized.starts_with("professor's research") {
+        return "professor's research".to_string();
+    }
+    if normalized.starts_with("boss's orders") {
+        return "boss's orders".to_string();
+    }
+    normalized
+}
+
 fn deck_copy_group(name: &str) -> String {
     match normalized_card_name(name).as_str() {
         "professor's research" | "professor sycamore" | "professor juniper" => {
@@ -1434,6 +1445,7 @@ fn generate_deck_in_conn(
     let mut entries: Vec<DeckEntry> = Vec::new();
     let mut name_counts: HashMap<String, usize> = HashMap::new();
     let mut group_counts: HashMap<String, usize> = HashMap::new();
+    let mut group_name_choices: HashMap<String, String> = HashMap::new();
     let mut selected_pokemon_names: HashSet<String> = HashSet::new();
     let mut ace_spec_used = false;
     let mut radiant_used = false;
@@ -1482,8 +1494,12 @@ fn generate_deck_in_conn(
                 }
 
                 let is_v_union = c.stage.to_lowercase().contains("v-union") || norm_name.contains("v-union");
-                let count_key = if is_v_union { format!("vunion-part:{}", c.id) } else { norm_name.clone() };
+                let copy_name_key = deck_copy_name_key(&norm_name);
                 let group = deck_copy_group(&norm_name);
+                if group_name_choices.get(&group).is_some_and(|chosen| chosen != &copy_name_key) {
+                    continue;
+                }
+                let count_key = if is_v_union { format!("vunion-part:{}", c.id) } else { copy_name_key.clone() };
                 let group_count = *group_counts.get(&group).unwrap_or(&0);
                 let cur_cnt = *name_counts.get(&count_key).unwrap_or(&0);
                 let is_single = is_rad || is_ace || is_prism;
@@ -1507,7 +1523,8 @@ fn generate_deck_in_conn(
                     prism_used.insert(norm_name.clone());
                 }
                 name_counts.insert(count_key, cur_cnt + take);
-                group_counts.insert(group, group_count + take);
+                group_counts.insert(group.clone(), group_count + take);
+                group_name_choices.entry(group).or_insert(copy_name_key);
                 if cat == "pokemon" {
                     selected_pokemon_names.insert(norm_name);
                     let local_name = normalized_card_name(&c.name_uk);
