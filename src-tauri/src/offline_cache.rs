@@ -81,12 +81,16 @@ pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
             }
         }
     }
-    let total_cards = rusqlite::Connection::open(db_path)
-        .and_then(|c| {
-            let _ = c.busy_timeout(Duration::from_secs(5));
-            c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, usize>(0))
-        })
-        .unwrap_or(20635);
+    let total_cards = if let Ok(_lifecycle) = crate::db_read_guard() {
+        rusqlite::Connection::open(db_path)
+            .and_then(|c| {
+                let _ = c.busy_timeout(Duration::from_secs(5));
+                c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, usize>(0))
+            })
+            .unwrap_or(20635)
+    } else {
+        20635
+    };
 
     OfflineCacheStats {
         total_cards,
@@ -248,7 +252,18 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
             }
         };
 
-        let cards: Vec<(String, String, String)> = match rusqlite::Connection::open(&db_path) {
+        let cards: Vec<(String, String, String)> = {
+            let _lifecycle = match crate::db_read_guard() {
+                Ok(guard) => guard,
+                Err(e) => {
+                    if let Ok(mut s) = LAST_STATUS.lock() {
+                        *s = format!("Помилка блокування БД: {}", e);
+                    }
+                    DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
+                    return;
+                }
+            };
+            match rusqlite::Connection::open(&db_path) {
             Ok(conn) => {
                 let _ = conn.busy_timeout(Duration::from_secs(5));
                 let mut stmt = match conn
@@ -281,6 +296,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 }
                 DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
                 return;
+            }
             }
         };
 
