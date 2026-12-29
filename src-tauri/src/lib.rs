@@ -2589,7 +2589,10 @@ mod tests {
         let glc = format_legal_print_sql("glc");
         assert!(glc.contains("2011"));
         assert!(glc.contains(GLC_BAN_SQL));
+        assert!(glc.contains(TOURNAMENT_ILLEGAL_SQL));
         assert!(glc.contains(RULE_BOX_SQL));
+        assert!(!RULE_BOX_SQL.to_lowercase().contains("lv.x"));
+        assert!(!RULE_BOX_SQL.to_lowercase().contains("legend"));
 
         let conn = test_db_conn();
         for mode in ["standard", "expanded", "glc", "unlimited", "prerelease"] {
