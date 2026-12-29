@@ -923,6 +923,19 @@ fn search_cards_in_conn(
     Ok(results)
 }
 
+fn one_per_deck_flags(name_en: &str, subtype: &str, rules_summary: &str) -> (bool, bool, bool) {
+    let low_n = name_en.to_lowercase();
+    let low_s = subtype.to_lowercase();
+    let low_r = rules_summary.to_lowercase();
+    let is_radiant = low_n.starts_with("radiant ") || low_r.contains("radiant");
+    let is_ace_spec = low_s.contains("ace spec") || low_r.contains("ace spec");
+    let is_prism_star = low_s.contains("prism")
+        || low_n.contains("prism star")
+        || low_n.contains('◇')
+        || low_r.contains("prism star");
+    (is_radiant, is_ace_spec, is_prism_star)
+}
+
 fn generate_deck_in_conn(
     conn: &Connection,
     req: DeckGenRequest,
@@ -1078,21 +1091,10 @@ fn generate_deck_in_conn(
     let mut name_counts: HashMap<String, usize> = HashMap::new();
     let mut ace_spec_used = false;
     let mut radiant_used = false;
-    let mut gold_star_used = false;
     let mut prism_used = std::collections::HashSet::new();
 
-    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool, bool) {
-        let low_n = c.name_en.to_lowercase();
-        let low_s = c.subtype.to_lowercase();
-        let low_r = c.rules_summary.to_lowercase();
-        let is_rad = low_n.starts_with("radiant ") || low_r.contains("radiant");
-        let is_ace = low_s.contains("ace spec") || low_r.contains("ace spec");
-        let is_prism = low_s.contains("prism")
-            || low_n.contains("prism star")
-            || low_n.contains('◇')
-            || low_r.contains("prism star");
-        let is_gold = low_n.contains('☆') || low_n.contains('★') || low_n.starts_with("shining ");
-        (is_rad, is_ace, is_prism, is_gold)
+    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool) {
+        one_per_deck_flags(&c.name_en, &c.subtype, &c.rules_summary)
     };
 
     let mut add_cards_from_pool =
@@ -1109,7 +1111,7 @@ fn generate_deck_in_conn(
                 if norm_name.is_empty() {
                     continue;
                 }
-                let (is_rad, is_ace, is_prism, is_gold) = is_one_per_deck(&c);
+                let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
                 if is_rad && radiant_used {
                     continue;
                 }
@@ -1119,11 +1121,7 @@ fn generate_deck_in_conn(
                 if is_prism && prism_used.contains(&norm_name) {
                     continue;
                 }
-                if mode == "unlimited" && is_gold && gold_star_used {
-                    continue;
-                }
-
-                let is_single = is_rad || is_ace || is_prism || (mode == "unlimited" && is_gold);
+                let is_single = is_rad || is_ace || is_prism;
                 let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
                 let max_for_card = if is_single { 1 } else { max_copies_default };
                 if cur_cnt >= max_for_card {
@@ -1142,9 +1140,6 @@ fn generate_deck_in_conn(
                 }
                 if is_prism {
                     prism_used.insert(norm_name.clone());
-                }
-                if mode == "unlimited" && is_gold {
-                    gold_star_used = true;
                 }
                 name_counts.insert(norm_name, cur_cnt + take);
 
@@ -1987,6 +1982,18 @@ mod tests {
         let sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
         conn.query_row(&sql, params_from_iter(params), |r| r.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn test_one_per_deck_special_card_limits() {
+        // Gold Star / Shining cards do not have a blanket one-copy deck limit.
+        assert_eq!(one_per_deck_flags("Charizard ☆", "Pokémon", ""), (false, false, false));
+        assert_eq!(one_per_deck_flags("Shining Charizard", "Pokémon", ""), (false, false, false));
+
+        // These special categories remain separately constrained.
+        assert_eq!(one_per_deck_flags("Radiant Charizard", "Pokémon", ""), (true, false, false));
+        assert_eq!(one_per_deck_flags("Mew", "ACE SPEC", ""), (false, true, false));
+        assert_eq!(one_per_deck_flags("Giratina ◇", "Pokémon", ""), (false, false, true));
     }
 
     #[test]
