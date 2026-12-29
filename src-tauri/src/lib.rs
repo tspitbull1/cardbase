@@ -1603,7 +1603,11 @@ fn generate_deck_in_conn(
                 return 0;
             }
             if cat == "trainer" {
-                pool.sort_by_key(|c| !required_trainer_names.contains(&normalized_card_name(&c.name_en)));
+                pool.sort_by_key(|c| {
+                    let name_en = normalized_card_name(&c.name_en);
+                    let name_uk = normalized_card_name(&c.name_uk);
+                    !required_trainer_names.contains(&name_en) && !required_trainer_names.contains(&name_uk)
+                });
             }
             let mut added = 0;
             for c in pool {
@@ -1832,7 +1836,7 @@ fn generate_deck_in_conn(
     }
     for required_name in &required_trainer_names {
         if !entries.iter().any(|entry| entry.category == "trainer"
-            && normalized_card_name(&entry.name_en) == *required_name)
+            && (normalized_card_name(&entry.name_en) == *required_name || normalized_card_name(&entry.name_uk) == *required_name))
         {
             return Err(format!("Для Restored Pokémon потрібна карта-предмет: {}", required_name));
         }
