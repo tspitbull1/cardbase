@@ -1432,6 +1432,19 @@ fn generate_deck_in_conn(
         );
     }
 
+    if poke_added != target_poke {
+        return Err(format!(
+            "Недостатньо легальних Pokémon обраного типу: {}/{}. Змініть тип або послабте фільтри року.",
+            poke_added, target_poke
+        ));
+    }
+    if tr_added != target_trainer {
+        return Err(format!(
+            "Недостатньо легальних карт Тренерів: {}/{}. Послабте фільтри року.",
+            tr_added, target_trainer
+        ));
+    }
+
     // 3. Basic Energy: Basic Energy is unlimited, but the selected printing must obey
     // the same format/year pool. Dragon and Colorless decks may use any Basic Energy type.
     let current_sum = poke_added + tr_added;
