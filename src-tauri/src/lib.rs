@@ -911,7 +911,7 @@ fn search_cards_in_conn(
     } else {
         format!(
             "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
-             FROM cards
+             FROM cards c
              WHERE ({})
              ORDER BY {}",
             filter_where, final_order
