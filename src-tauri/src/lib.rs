@@ -2608,6 +2608,8 @@ mod tests {
         assert_eq!(deck_copy_group("Professor's Research"), deck_copy_group("Professor Juniper"));
         assert_eq!(deck_copy_group("Boss's Orders"), deck_copy_group("Lysandre"));
         assert_eq!(deck_copy_name_key("Professor's Research (Professor Oak)"), "professor's research");
+        assert_eq!(deck_copy_name_key("Professor Sycamore (variant)"), "professor sycamore");
+        assert_eq!(deck_copy_name_key("Professor Juniper (variant)"), "professor juniper");
         assert_eq!(deck_copy_name_key("Boss's Orders (Giovanni)"), "boss's orders");
         assert_ne!(deck_copy_group("Professor's Research"), deck_copy_group("Boss's Orders"));
         assert_ne!(deck_copy_group("Lysandre"), deck_copy_group("Lysandre's Trump Card"));
