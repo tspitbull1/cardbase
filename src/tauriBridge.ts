@@ -890,15 +890,21 @@ export function buildWebDeck(
 
   const formatPool = cards.filter(matchesFormat);
   const commonPool = formatPool.filter(matchesYear);
-  const availableElements = Array.from(new Set(commonPool.filter(isPokemonCard)
-    .flatMap((c) => {
-      const raw = safeParseJson<any>(c.types, []);
-      const types = Array.isArray(raw) ? raw : [];
-      const printed = types.map((value: any) =>
-        typeof value === "string" ? value : value?.type || value?.name || value?.element
-      ).filter(Boolean);
-      return [...printed, c.primary_element].map((value) => String(value || "").trim()).filter(Boolean);
-    })));
+  const availableElementMap = new Map<string, string>();
+  for (const card of commonPool.filter(isPokemonCard)) {
+    const raw = safeParseJson<any>(card.types, []);
+    const types = Array.isArray(raw) ? raw : [];
+    const printed = types.map((value: any) =>
+      typeof value === "string" ? value : value?.type || value?.name || value?.element
+    ).filter(Boolean);
+    for (const value of [card.primary_element, ...printed]) {
+      const display = String(value || "").trim();
+      if (!display) continue;
+      const key = canonicalElement(display);
+      if (!availableElementMap.has(key)) availableElementMap.set(key, display);
+    }
+  }
+  const availableElements = Array.from(availableElementMap.values());
   const requestedElements = Array.isArray(req.elements) ? req.elements.filter(Boolean) : [];
   const requestedPool = requestedElements.length
     ? availableElements.filter((e) => requestedElements.some((r) => canonicalElement(r) === canonicalElement(e)))
