@@ -1402,15 +1402,53 @@ fn generate_deck_in_conn(
     let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
     if chosen_elem.is_empty() || chosen_elem.eq_ignore_ascii_case("auto") {
         let type_sql = format!(
-            "SELECT c.primary_element FROM cards c \
-             WHERE ({}) AND c.supertype IN ('Покемон', 'Pokémon') \
-               AND TRIM(COALESCE(c.primary_element, '')) <> '' \
-             GROUP BY c.primary_element ORDER BY RANDOM() LIMIT 1",
+            "SELECT c.primary_element, COALESCE(c.types, '') FROM cards c \
+             WHERE ({}) AND c.supertype IN ('Покемон', 'Pokémon')",
             common_where
         );
-        chosen_elem = conn
-            .query_row(&type_sql, params_from_iter(year_params.clone()), |row| row.get::<_, String>(0))
-            .map_err(|e| format!("Не знайдено тип Pokémon у вибраному форматі/діапазоні: {}", e))?;
+        let mut stmt = conn.prepare(&type_sql).map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(params_from_iter(year_params.clone()), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }).map_err(|e| e.to_string())?;
+        let mut available_elements: HashSet<String> = HashSet::new();
+        for row in rows {
+            let (primary, types_json) = row.map_err(|e| e.to_string())?;
+            if !primary.trim().is_empty() {
+                available_elements.insert(primary.trim().to_string());
+            }
+            if let Ok(serde_json::Value::Array(values)) = serde_json::from_str::<serde_json::Value>(&types_json) {
+                for value in values {
+                    let found = if let Some(text) = value.as_str() {
+                        Some(text.to_string())
+                    } else if let Some(object) = value.as_object() {
+                        object.get("type").or_else(|| object.get("name")).or_else(|| object.get("element"))
+                            .and_then(|item| item.as_str()).map(str::to_string)
+                    } else {
+                        None
+                    };
+                    if let Some(element) = found.filter(|element| !element.trim().is_empty()) {
+                        available_elements.insert(element.trim().to_string());
+                    }
+                }
+            }
+        }
+        let mut available_elements: Vec<String> = available_elements.into_iter().collect();
+        available_elements.sort();
+        if available_elements.is_empty() {
+            return Err("Не знайдено тип Pokémon у вибраному форматі/діапазоні".to_string());
+        }
+        let selects = available_elements.iter().enumerate()
+            .map(|(index, _)| if index == 0 {
+                format!("SELECT ?{} AS value", index + 1)
+            } else {
+                format!("SELECT ?{}", index + 1)
+            })
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ");
+        let random_sql = format!("SELECT value FROM ({}) ORDER BY RANDOM() LIMIT 1", selects);
+        let type_params: Vec<SqlValue> = available_elements.into_iter().map(SqlValue::Text).collect();
+        chosen_elem = conn.query_row(&random_sql, params_from_iter(type_params), |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Не вдалося обрати тип Pokémon: {}", e))?;
     }
     let element_en = element_english_name(&chosen_elem)
         .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
