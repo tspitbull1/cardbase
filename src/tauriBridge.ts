@@ -360,8 +360,7 @@ function isGlcBannedCard(c: any): boolean {
   if (name === "chip-chip ice axe") return set.includes("unbroken bonds") && startsNumber("165");
   if (name === "dimension valley") return set.includes("phantom forces") && startsNumber("93");
   if (name === "double colorless energy") {
-    const release = String(c?.release_date || "");
-    return set.includes("shining legends") ? startsNumber("69") : Boolean(release && release <= "2017-10-06");
+    return true;
   }
   if (name === "duskull") return set.includes("cosmic eclipse") && startsNumber("83");
   if (name === "forest of giant plants") return set.includes("ancient origins") && startsNumber("74");
