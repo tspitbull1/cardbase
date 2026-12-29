@@ -829,11 +829,12 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         let mut element_clauses = Vec::new();
         for element in &filter.elements {
             element_clauses.push("(COALESCE(c.primary_element, '') = ? OR LOWER(COALESCE(c.types, '')) LIKE ? OR LOWER(COALESCE(c.types, '')) LIKE ?)");
-            params.push(SqlValue::Text(element.clone()));
+            let display_element = element_ukrainian_name(element);
+            params.push(SqlValue::Text(display_element.clone()));
             let type_name = element_english_name(element)
                 .unwrap_or_else(|| normalized_card_name(element));
             params.push(SqlValue::Text(format!("%{}%", type_name.to_lowercase())));
-            params.push(SqlValue::Text(format!("%{}%", normalized_card_name(element))));
+            params.push(SqlValue::Text(format!("%{}%", normalized_card_name(&display_element))));
         }
         clauses.push(format!("({})", element_clauses.join(" OR ")));
     }
@@ -1522,9 +1523,9 @@ fn generate_deck_in_conn(
     let element_en = element_english_name(&chosen_elem)
         .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
     let elem_params = vec![
-        SqlValue::Text(chosen_elem.clone()),
+        SqlValue::Text(element_ukrainian_name(&chosen_elem)),
         SqlValue::Text(format!("%{}%", element_en.to_lowercase())),
-        SqlValue::Text(format!("%{}%", normalized_card_name(&chosen_elem))),
+        SqlValue::Text(format!("%{}%", normalized_card_name(&element_ukrainian_name(&chosen_elem)))),
     ];
 
     let order_prefix = if req.prefer_favorites {
