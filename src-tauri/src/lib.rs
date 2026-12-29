@@ -2232,6 +2232,7 @@ mod commands {
         let _lifecycle = db_write_guard()?;
         state.reset();
         let db_path = get_db_path();
+        checkpoint_db_file(&db_path);
         if db_path.exists() {
             fs::remove_file(&db_path).map_err(|e| format!("Не вдалося видалити БД: {}", e))?;
         }
