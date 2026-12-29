@@ -1631,10 +1631,10 @@ fn generate_deck_in_conn(
                             continue;
                         }
                         let fossil_sql = format!(
-                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(REPLACE(TRIM(COALESCE(c.name_en, '')), 'é', 'e')) = ? AND ({}) AND ({}))",
+                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE (LOWER(REPLACE(TRIM(COALESCE(c.name_en, '')), 'é', 'e')) = ? OR LOWER(REPLACE(TRIM(COALESCE(c.name_uk, '')), 'é', 'e')) = ?) AND ({}) AND ({}))",
                             fossil_item_where, common_where
                         );
-                        let mut fossil_params = vec![SqlValue::Text(parent.clone())];
+                        let mut fossil_params = vec![SqlValue::Text(parent.clone()), SqlValue::Text(parent.clone())];
                         fossil_params.extend(year_params.clone());
                         let fossil_exists: i64 = conn.query_row(
                             &fossil_sql,
@@ -3097,7 +3097,7 @@ mod tests {
                 }
                 let parent_key = normalized_card_name(&parent);
                 let parent_supertype: String = conn.query_row(
-                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(REPLACE(TRIM(name_en), 'é', 'e')) = ?1 LIMIT 1), '')",
+                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(REPLACE(TRIM(name_en), 'é', 'e')) = ?1 OR LOWER(REPLACE(TRIM(name_uk), 'é', 'e')) = ?1 LIMIT 1), '')",
                     [&parent_key],
                     |row| row.get(0),
                 ).unwrap();
@@ -3105,12 +3105,12 @@ mod tests {
                     || parent_supertype.to_lowercase().contains("тренер")
                 {
                     assert!(deck.entries.iter().any(|candidate| candidate.category == "trainer"
-                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        && (normalized_card_name(&candidate.name_en) == parent_key || normalized_card_name(&candidate.name_uk) == parent_key)),
                         "Restored Pokémon {} is missing fossil prerequisite {}",
                         entry.name_en, parent);
                 } else {
                     assert!(deck.entries.iter().any(|candidate| candidate.category == "pokemon"
-                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        && (normalized_card_name(&candidate.name_en) == parent_key || normalized_card_name(&candidate.name_uk) == parent_key)),
                         "Evolution {} is missing parent Pokémon {}",
                         entry.name_en, parent);
                 }
