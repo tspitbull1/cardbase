@@ -1070,9 +1070,9 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
 
 fn format_legal_print_sql(mode: &str) -> String {
     match mode {
-        "standard" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')) )".to_string(),
+        "standard" => "( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' )".to_string(),
         "expanded" => format!(
-            "(((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND NOT ({}))",
+            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}))",
             EXPANDED_BAN_SQL
         ),
         "glc" => format!("(CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
@@ -1093,7 +1093,7 @@ fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
          AND COALESCE(rp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
          AND COALESCE(rp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
          AND COALESCE(rp.resistances_str, '') = COALESCE(c.resistances_str, '') \
-         AND (NULLIF(TRIM(COALESCE(rp.rules_fixed, rp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(rp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(rp.supertype, '')) IN ('енергія', 'energy')) \
+         AND (NULLIF(TRIM(COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(rp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(rp.supertype, '')) IN ('енергія', 'energy')) \
          AND ({legal_print_sql}))"
     )
 }
@@ -1111,7 +1111,7 @@ fn banned_equivalent_sql(ban_sql: &str) -> String {
          AND COALESCE(bp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
          AND COALESCE(bp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
          AND COALESCE(bp.resistances_str, '') = COALESCE(c.resistances_str, '') \
-         AND (NULLIF(TRIM(COALESCE(bp.rules_fixed, bp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(bp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(bp.supertype, '')) IN ('енергія', 'energy')) \
+         AND (NULLIF(TRIM(COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(bp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(bp.supertype, '')) IN ('енергія', 'energy')) \
          AND ({ban_sql}))"
     )
 }
