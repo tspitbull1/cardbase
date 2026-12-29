@@ -520,7 +520,6 @@ function isRuleBoxCard(c: any): boolean {
     nameEn.includes("prism star") ||
     nameEn.includes("◇") ||
     nameEn.includes("v-union") ||
-    nameEn.includes("lv.x") ||
     nameEn.includes(" break")
   ) {
     return true;
@@ -545,7 +544,6 @@ function isRuleBoxCard(c: any): boolean {
     stage.includes("vmax") ||
     stage.includes("vstar") ||
     stage.includes("mega") ||
-    stage.includes("lv.x") ||
     stage.includes("break") ||
     stage.includes("v-union")
   ) {
