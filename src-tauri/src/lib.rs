@@ -1522,7 +1522,7 @@ fn generate_deck_in_conn(
                     let is_evolution = stage.contains("стадія 1") || stage.contains("стадія 2")
                         || stage.contains("stage 1") || stage.contains("stage 2")
                         || stage.contains("vmax") || stage.contains("vstar") || stage.contains("mega")
-                        || is_restored;
+                        || stage.contains("break") || is_restored;
                     if is_evolution && parent.is_empty() {
                         continue;
                     }
@@ -1546,6 +1546,12 @@ fn generate_deck_in_conn(
                         }
                         required_parent = Some(parent.clone());
                     }
+                }
+                let is_v_union = c.stage.to_lowercase().contains("v-union") || norm_name.contains("v-union");
+                let is_legend = c.stage.to_lowercase().contains("legend") || norm_name.ends_with(" legend")
+                    || c.subtype.to_lowercase().contains("legend");
+                if cat == "pokemon" && (is_v_union || is_legend) {
+                    continue; // These are multi-card packages; do not generate incomplete halves.
                 }
                 let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
                 if is_rad && radiant_used {
