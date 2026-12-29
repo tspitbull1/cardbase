@@ -85,7 +85,6 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%prism star%' \
     OR COALESCE(name_en, '') LIKE '%◇%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%v-union%' \
-    OR LOWER(COALESCE(name_en, '')) LIKE '%lv.x%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
     OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'ace spec', 'prism star') \
@@ -119,6 +118,15 @@ const EXPANDED_BAN_SQL: &str = "(\
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '83') OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'flapple' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '22') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv013%') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%astral radiance%' AND LOWER(COALESCE(card_number, '')) LIKE 'tg02%') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%promo%' AND LOWER(COALESCE(card_number, '')) LIKE 'swsh022%'))) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'medicham v' AND LOWER(COALESCE(set_name_en, '')) LIKE '%evolving skies%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('83','185','186'))\
+)";
+
+const TOURNAMENT_ILLEGAL_SQL: &str = "(\
+    LOWER(COALESCE(rules_summary, '')) LIKE '%cannot be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%cannot be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%may not be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%may not be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%not legal for official tournament play%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%not legal for official tournament play%'\
 )";
 
 const GLC_BAN_SQL: &str = "(\
@@ -1221,7 +1229,7 @@ fn format_legal_print_sql(mode: &str) -> String {
             "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}))",
             EXPANDED_BAN_SQL
         ),
-        "glc" => format!("(CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
+        "glc" => format!("(CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, RULE_BOX_SQL),
         _ => "1=1".to_string(),
     }
 }
@@ -1273,8 +1281,9 @@ fn format_deck_where(mode: &str) -> String {
     }
     let reprint = reprint_equivalent_sql(&legal_print);
     if mode == "glc" {
-        let banned_equivalent = banned_equivalent_sql(GLC_BAN_SQL);
-        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, banned_equivalent, RULE_BOX_SQL)
+        let combined_ban_sql = format!("({}) OR ({})", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL);
+        let banned_equivalent = banned_equivalent_sql(&combined_ban_sql);
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, RULE_BOX_SQL)
     } else if mode == "expanded" {
         let banned_equivalent = banned_equivalent_sql(EXPANDED_BAN_SQL);
         format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent)
