@@ -9,8 +9,16 @@ on:
       - 'README.md'
       - 'CHANGELOG.md'
       - 'CONTRIBUTING.md'
+      - 'SECURITY.md'
+      - 'PRIVACY_POLICY.md'
+      - 'CODE_SIGNING_POLICY.md'
       - 'docs/**'
+      - 'fastlane/**'
       - 'mobile/**'
+      - 'public/robots.txt'
+      - 'public/sitemap.xml'
+      - 'public/privacy.html'
+      - 'public/iphone-install.html'
       - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 

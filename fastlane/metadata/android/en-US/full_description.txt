@@ -1,0 +1,10 @@
+GuppyCard is a lightweight, open-source Ukrainian reference catalog, home/lock screen widget, and live wallpaper for trading card collectors and players.
+
+• 20,635+ original Pokémon TCG cards with Ukrainian translations of names, attacks, abilities, rules, and sets.
+• Adaptive resizable widgets (from 1×1 up to full screen) with element, card type, Unicode search, and favorites filters.
+• Optional fast card slideshow (1 / 2 / 5 / 10 s or 15+ min) that automatically pauses when the screen turns off.
+• Live Wallpaper with zero CPU overhead while the screen is off.
+• Lightweight online mode (4.65 MB gzipped catalog) or 1-tap offline SQLite database download.
+• Zero ads, zero analytics, zero accounts, strict HTTPS/TLS only.
+
+Disclaimer: GuppyCard is an unofficial, non-commercial open-source fan project (MIT License) and is not affiliated with or endorsed by The Pokémon Company, Nintendo, Creatures Inc., or GAME FREAK Inc.
