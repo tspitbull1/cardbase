@@ -816,6 +816,12 @@ export interface GeneratedDeckResult {
   entries: DeckEntry[];
 }
 
+function isBasicStage(c: any): boolean {
+  const stage = String(c?.stage || "").trim().toLowerCase();
+  const parent = String(c?.evolves_from || "").trim();
+  return stage === "базова стадія" || stage === "basic" || (!stage && !parent);
+}
+
 export function buildWebDeck(
   cards: any[],
   req: DeckGenRequest,
@@ -973,8 +979,8 @@ export function buildWebDeck(
 
   const elemPokemon = commonPool.filter((c) => isPokemonCard(c) && cardHasElement(c, chosenElem));
   const basicPool = elemPokemon.filter(isBasicStage);
-  const stage1Pool = elemPokemon.filter((c) => String(c.stage || "").toLowerCase() === "стадія 1");
-  const advancedPool = elemPokemon.filter((c) => ["стадія 2", "vmax", "vstar", "мега-еволюція (mega)"].includes(String(c.stage || "").toLowerCase()));
+  const stage1Pool = elemPokemon.filter((c) => ["стадія 1", "stage 1"].includes(String(c.stage || "").toLowerCase()));
+  const advancedPool = elemPokemon.filter((c) => ["стадія 2", "stage 2", "vmax", "vstar", "мега-еволюція (mega)", "mega evolution"].includes(String(c.stage || "").toLowerCase()));
 
   const basicTarget = archetype === "aggro" ? Math.floor(targetPoke * 2 / 3) : Math.floor(targetPoke / 2);
   const copiesPoke = isGlc ? 1 : 2;
