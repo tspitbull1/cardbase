@@ -2058,21 +2058,17 @@ fn generate_deck_in_conn(
                     return Ok(None);
                 }
                 let placeholders = vec!["?"; names.len()].join(", ");
-                let energy_where = if mode == "prerelease" {
-                    format_deck_where("standard")
-                } else {
-                    format_deck_where(&mode)
-                };
+                // Basic Energy is legal in every constructed format and is exempt from
+                // rotation/year filters. The exact-name allowlist above excludes Special Energy.
                 let sql = format!(
                     "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
                  COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, '') \
                  FROM cards c \
                  WHERE c.supertype IN ('Енергія', 'Energy') \
                    AND LOWER(TRIM(COALESCE(c.name_en, ''))) IN ({}) \
-                   AND ({}) \
                  ORDER BY CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
                  LIMIT 1",
-                    placeholders, energy_where
+                    placeholders
                 );
                 // Do not append year_params: Basic Energy can be an older printing.
                 let params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
