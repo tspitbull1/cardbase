@@ -2976,6 +2976,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std_deck.total_cards, 60);
+        assert!(std_deck.entries.iter().all(|e| {
+            let name = e.name_en.to_lowercase();
+            !name.contains("v-union") && !name.ends_with(" legend")
+        }), "generator must not emit incomplete V-UNION or LEGEND card packages");
         let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
         assert_eq!(std_sum, 60);
         let mut standard_groups: HashMap<String, usize> = HashMap::new();
