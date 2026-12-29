@@ -1383,7 +1383,7 @@ fn generate_deck_in_conn(
     if let Some(yf) = req.year_from {
         if yf > 1990 {
             common_clauses.push(
-                "CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= ?".into(),
+                "CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '2000') AS INTEGER) >= ?".into(),
             );
             year_params.push(SqlValue::Integer(yf as i64));
         }
@@ -1391,7 +1391,7 @@ fn generate_deck_in_conn(
     if let Some(yt) = req.year_to {
         if yt > 1990 {
             common_clauses.push(
-                "CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= ?".into(),
+                "CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '2000') AS INTEGER) <= ?".into(),
             );
             year_params.push(SqlValue::Integer(yt as i64));
         }
