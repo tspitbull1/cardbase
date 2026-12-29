@@ -283,6 +283,52 @@ fn configure_db_once(db_path: &Path) {
     }
 }
 
+fn checkpoint_db_file(path: &Path) {
+    if !path.exists() {
+        return;
+    }
+    if let Ok(conn) = Connection::open(path) {
+        let _ = conn.busy_timeout(Duration::from_secs(5));
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+}
+
+fn install_database_copy(source: &Path, destination: &Path, fav_ids: &[String]) -> Result<(), String> {
+    let tmp_path = destination.with_extension("db.tmp");
+    let backup_path = destination.with_extension("db.bak");
+    let _ = fs::remove_file(&tmp_path);
+    let _ = fs::remove_file(&backup_path);
+    fs::copy(source, &tmp_path).map_err(|e| format!("Не вдалося скопіювати каталог: {}", e))?;
+    validate_sqlite_db(&tmp_path)?;
+
+    let _lifecycle = db_write_guard()?;
+    checkpoint_db_file(destination);
+    let _ = fs::remove_file(destination.with_extension("db-wal"));
+    let _ = fs::remove_file(destination.with_extension("db-shm"));
+    let had_existing = destination.exists();
+    if had_existing {
+        fs::rename(destination, &backup_path)
+            .map_err(|e| format!("Не вдалося зберегти попередню БД: {}", e))?;
+    }
+    if let Err(err) = fs::rename(&tmp_path, destination) {
+        if had_existing {
+            let _ = fs::rename(&backup_path, destination);
+        }
+        return Err(format!("Не вдалося встановити нову БД: {}", err));
+    }
+    if let Err(err) = validate_sqlite_db(destination) {
+        let _ = fs::remove_file(destination);
+        if had_existing {
+            let _ = fs::rename(&backup_path, destination);
+        }
+        return Err(format!("Встановлена БД не пройшла перевірку: {}", err));
+    }
+    configure_db_once(destination);
+    restore_favorites(destination, fav_ids);
+    let _ = fs::remove_file(&backup_path);
+    Ok(())
+}
+
 fn init_db_path(app: &tauri::App) -> PathBuf {
     if let Some(p) = DB_PATH.get() {
         return p.clone();
@@ -311,7 +357,9 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
                 .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
 
             if !is_valid_db_file(&user_db) {
-                if fs::create_dir_all(&user_data_dir).is_ok() && fs::copy(bdb, &user_db).is_ok() {
+                if fs::create_dir_all(&user_data_dir).is_ok()
+                    && install_database_copy(bdb, &user_db, &[]).is_ok()
+                {
                     let _ = fs::write(&stamp_file, &stamp);
                     return user_db;
                 }
@@ -321,8 +369,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
             let cur_stamp = fs::read_to_string(&stamp_file).unwrap_or_default();
             if cur_stamp.trim() != stamp {
                 let favs = read_existing_favorites(&user_db);
-                if fs::copy(bdb, &user_db).is_ok() {
-                    restore_favorites(&user_db, &favs);
+                if install_database_copy(bdb, &user_db, &favs).is_ok() {
                     let _ = fs::write(&stamp_file, &stamp);
                 }
             }
@@ -2146,6 +2193,7 @@ mod commands {
         // Exclusive lifecycle lock waits for all shared and background readers to close.
         let _lifecycle = db_write_guard()?;
         state.reset();
+        checkpoint_db_file(&db_path);
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
         let _ = fs::remove_file(db_path.with_extension("db-shm"));
 
