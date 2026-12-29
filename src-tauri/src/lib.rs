@@ -2233,7 +2233,7 @@ mod tests {
 
     fn count_matching(conn: &Connection, filter: &CardFilter) -> i64 {
         let (where_sql, params) = build_filter_where(filter);
-        let sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
+        let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
         conn.query_row(&sql, params_from_iter(params), |r| r.get(0))
             .unwrap()
     }
