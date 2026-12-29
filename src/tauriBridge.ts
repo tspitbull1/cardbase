@@ -796,32 +796,37 @@ export function buildWebDeck(
     targetTrainer = 30;
   }
 
-  let chosenElem = String(req.element || req.elements?.[0] || "").trim();
-  if (!chosenElem || chosenElem === "auto") {
-    const elemPool = [
-      "Вогонь",
-      "Вода",
-      "Трава",
-      "Електрика",
-      "Психіка",
-      "Бій",
-      "Темрява",
-      "Метал",
-    ];
-    chosenElem = elemPool[Math.floor(Math.random() * elemPool.length)];
+  const availableElements = Array.from(new Set(
+    cards.filter(isPokemonCard)
+      .map((c) => String(c.primary_element || "").trim())
+      .filter(Boolean)
+  ));
+  const requestedElements = Array.isArray(req.elements) ? req.elements.filter(Boolean) : [];
+  let chosenElem = String(req.element || "").trim();
+  if (!chosenElem || chosenElem.toLowerCase() === "auto") {
+    const pool = requestedElements.length ? requestedElements : availableElements;
+    if (!pool.length) throw new Error("У каталозі немає типів Pokémon для генерації колоди");
+    chosenElem = pool[Math.floor(Math.random() * pool.length)];
+  }
+  if (!availableElements.some((e) => canonicalElement(e) === canonicalElement(chosenElem))) {
+    throw new Error("Обраний тип Pokémon відсутній у каталозі");
   }
 
   const forbidRuleBox = isGlc || archetype === "no_rulebox" || mode === "prerelease";
   const yearFrom = req.year_from && req.year_from > 1990 ? Number(req.year_from) : null;
   const yearTo = req.year_to && req.year_to > 1990 ? Number(req.year_to) : null;
+  if (yearFrom && yearTo && yearFrom > yearTo) {
+    throw new Error("Початковий рік не може бути більшим за кінцевий");
+  }
 
+  if (!["standard", "expanded", "glc", "unlimited", "prerelease"].includes(mode)) {
+    throw new Error("Невідомий формат колоди: " + mode);
+  }
   const matchesFormat = (c: any): boolean => {
-    if (mode === "standard" || mode === "prerelease") {
-      if (!isLegalityAllowed(c, "standard")) return false;
-    } else if (mode === "expanded" || mode === "glc") {
-      if (!isLegalityAllowed(c, "expanded")) return false;
-    }
-    if (forbidRuleBox && isRuleBoxCard(c)) return false;
+    if (mode === "standard") return isFormatLegal(c, "standard", cards);
+    if (mode === "expanded") return isFormatLegal(c, "expanded", cards);
+    if (mode === "glc") return isFormatLegal(c, "glc", cards);
+    if (mode === "prerelease") return isLegalityAllowed(c, "standard") && !isRuleBoxCard(c);
     return true;
   };
 
@@ -837,9 +842,9 @@ export function buildWebDeck(
 
   const entries: DeckEntry[] = [];
   const nameCounts = new Map<string, number>();
+  const groupCounts = new Map<string, number>();
   let aceSpecUsed = false;
   let radiantUsed = false;
-  let goldStarUsed = false;
   const prismUsed = new Set<string>();
 
   const addCardsFromPool = (
@@ -861,27 +866,25 @@ export function buildWebDeck(
       if (flags.isRadiant && radiantUsed) continue;
       if (flags.isAceSpec && aceSpecUsed) continue;
       if (flags.isPrism && prismUsed.has(normName)) continue;
-      if (mode === "unlimited" && flags.isGoldStar && goldStarUsed) continue;
 
-      const isSingleLimit =
-        flags.isRadiant ||
-        flags.isAceSpec ||
-        flags.isPrism ||
-        (mode === "unlimited" && flags.isGoldStar);
-      const maxForCard = isSingleLimit ? 1 : maxCopiesDefault;
+      const group = deckCopyGroup(normName);
+      const groupCount = groupCounts.get(group) || 0;
       const curCnt = nameCounts.get(normName) || 0;
-      if (curCnt >= maxForCard) continue;
+      const isSingleLimit = flags.isRadiant || flags.isAceSpec || flags.isPrism;
+      const maxForCard = isSingleLimit ? 1 : maxCopiesDefault;
+      const maxForGroup = isGlc ? 1 : maxCopiesDefault;
+      if (curCnt >= maxForCard || groupCount >= maxForGroup) continue;
 
-      const remSlot = maxForCard - curCnt;
+      const remSlot = Math.min(maxForCard - curCnt, maxForGroup - groupCount);
       const remNeed = needed - added;
       const take = Math.max(1, Math.min(preferredCopies, remSlot, remNeed));
 
       if (flags.isRadiant) radiantUsed = true;
       if (flags.isAceSpec) aceSpecUsed = true;
       if (flags.isPrism) prismUsed.add(normName);
-      if (mode === "unlimited" && flags.isGoldStar) goldStarUsed = true;
 
       nameCounts.set(normName, curCnt + take);
+      groupCounts.set(group, groupCount + take);
 
       const existing = entries.find((e) => e.card_id === c.id);
       if (existing) {
@@ -930,7 +933,7 @@ export function buildWebDeck(
   const copiesPoke = isGlc ? 1 : 2;
 
   const elemPokemon = commonPool.filter(
-    (c) => isPokemonCard(c) && c.primary_element === chosenElem
+    (c) => isPokemonCard(c) && cardHasElement(c, chosenElem)
   );
   const basicPool = elemPokemon.filter(isBasicStage);
   const evoPool = elemPokemon.filter((c) => evoStages.has(c.stage));
@@ -942,49 +945,8 @@ export function buildWebDeck(
   if (pokeAdded < targetPoke) {
     pokeAdded += addCardsFromPool(elemPokemon, targetPoke - pokeAdded, "pokemon", copiesPoke);
   }
-  // Якщо вузький діапазон років не дав достатньо Покемонів обраної стихії — розширюємо в межах формату
-  if (pokeAdded < targetPoke) {
-    const formatElemPokemon = formatPool.filter(
-      (c) => isPokemonCard(c) && c.primary_element === chosenElem
-    );
-    pokeAdded += addCardsFromPool(
-      formatElemPokemon.filter(isBasicStage),
-      Math.max(0, basicTarget - pokeAdded),
-      "pokemon",
-      copiesPoke
-    );
-    if (pokeAdded < targetPoke) {
-      pokeAdded += addCardsFromPool(
-        formatElemPokemon,
-        targetPoke - pokeAdded,
-        "pokemon",
-        copiesPoke
-      );
-    }
-  }
-  // Для не-GLC режимів можемо добрати Безбарвних (Colorless) Покемонів
-  if (pokeAdded < targetPoke && !isGlc) {
-    const colorlessCommon = commonPool.filter(
-      (c) => isPokemonCard(c) && c.primary_element === "Безбарвний"
-    );
-    pokeAdded += addCardsFromPool(
-      colorlessCommon,
-      targetPoke - pokeAdded,
-      "pokemon",
-      copiesPoke
-    );
-    if (pokeAdded < targetPoke) {
-      const colorlessFormat = formatPool.filter(
-        (c) => isPokemonCard(c) && c.primary_element === "Безбарвний"
-      );
-      pokeAdded += addCardsFromPool(
-        colorlessFormat,
-        targetPoke - pokeAdded,
-        "pokemon",
-        copiesPoke
-      );
-    }
-  }
+  // Усі Pokémon мають залишатися в межах вибраного формату, типу та року.
+  // Не підміняємо фільтри прихованим fallback на ширший пул.
 
   // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ (Supporter, Item, Tool, Stadium)
   const copiesTrainer = isGlc ? 1 : 2;
@@ -1012,28 +974,7 @@ export function buildWebDeck(
       copiesTrainer
     );
   }
-  // Резерв у межах формату (якщо обрано дуже вузькі роки)
-  if (trAdded < targetTrainer) {
-    const formatTrainers = formatPool.filter(isTrainerCard);
-    trAdded += addCardsFromPool(
-      formatTrainers,
-      targetTrainer - trAdded,
-      "trainer",
-      copiesTrainer
-    );
-  }
-  // Останній резерв базових Тренерів (без Rule Box якщо заборонено)
-  if (trAdded < targetTrainer) {
-    const allTrainers = cards.filter(
-      (c) => isTrainerCard(c) && (!forbidRuleBox || !isRuleBoxCard(c))
-    );
-    trAdded += addCardsFromPool(
-      allTrainers,
-      targetTrainer - trAdded,
-      "trainer",
-      copiesTrainer
-    );
-  }
+  // Фільтри року та формату суворі: генератор не додає картки з іншого пулу.
 
   // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (рівно до 60 або 40 карток — базові Енергії без ліміту 4 копій)
   const energyNeed = Math.max(0, targetTotal - (pokeAdded + trAdded));
@@ -1050,11 +991,11 @@ export function buildWebDeck(
   };
   const elemEn = elemToEn[chosenElem] || "fire";
   const exactBasicRegex = new RegExp(`^(basic\\s+)?${elemEn}\\s+energy$`, "i");
-  const anyBasicRegex = /^(basic\s+)?(fire|water|grass|lightning|psychic|fighting|darkness|metal)\s+energy$/i;
+  const anyBasicRegex = /^(basic\s+)?(fire|water|grass|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
 
   const pickBasicEnergy = (pool: any[], regex: RegExp): any | null => {
     const matches = pool.filter(
-      (c) => isEnergyCard(c) && regex.test(String(c.name_en || "").trim())
+      (c) => isBasicEnergyCard(c) && regex.test(String(c.name_en || "").trim())
     );
     if (matches.length === 0) return null;
     const prefBasic = matches.filter((c) =>
@@ -1068,11 +1009,7 @@ export function buildWebDeck(
   if (energyNeed > 0) {
     const primaryEnergy =
       pickBasicEnergy(commonPool, exactBasicRegex) ||
-      pickBasicEnergy(formatPool, exactBasicRegex) ||
-      pickBasicEnergy(cards, exactBasicRegex) ||
-      pickBasicEnergy(formatPool, anyBasicRegex) ||
-      pickBasicEnergy(cards, anyBasicRegex) ||
-      cards.find(isEnergyCard);
+      pickBasicEnergy(commonPool, anyBasicRegex);
 
     if (primaryEnergy) {
       entries.push({
@@ -1089,9 +1026,16 @@ export function buildWebDeck(
     }
   }
 
+  const totalCards = pokeAdded + trAdded + enAdded;
+  if (totalCards !== targetTotal) {
+    throw new Error(
+      \`Не вдалося зібрати повну колоду: \${totalCards}/\${targetTotal}. Послабте фільтри року або змініть тип/архетип.\`
+    );
+  }
+
   return {
     mode_id: mode,
-    total_cards: pokeAdded + trAdded + enAdded,
+    total_cards: totalCards,
     pokemon_count: pokeAdded,
     trainer_count: trAdded,
     energy_count: enAdded,
