@@ -933,6 +933,7 @@ export function buildWebDeck(
   const selectedPokemonNames = new Set<string>();
   let aceSpecUsed = false;
   let radiantUsed = false;
+  let goldStarUsed = false;
   const prismUsed = new Set<string>();
 
   const addCardsFromPool = (
@@ -979,6 +980,7 @@ export function buildWebDeck(
       if (category === "pokemon" && (isVUnion || isLegend)) continue; // Do not generate incomplete multi-card packages.
 
       const flags = isOnePerDeckFlags(c);
+      if (flags.isGoldStar && goldStarUsed) continue;
       if (flags.isRadiant && radiantUsed) continue;
       if (flags.isAceSpec && aceSpecUsed) continue;
       if (flags.isPrism && prismUsed.has(normName)) continue;
@@ -990,7 +992,7 @@ export function buildWebDeck(
       const countKey = isVUnion ? "vunion-part:" + String(c.id) : copyNameKey;
       const groupCount = groupCounts.get(group) || 0;
       const curCnt = nameCounts.get(countKey) || 0;
-      const isSingleLimit = flags.isRadiant || flags.isAceSpec || flags.isPrism;
+      const isSingleLimit = flags.isRadiant || flags.isAceSpec || flags.isPrism || flags.isGoldStar;
       const maxForCard = isSingleLimit || isVUnion ? 1 : maxCopiesDefault;
       const maxForGroup = isGlc ? 1 : maxCopiesDefault;
       if (curCnt >= maxForCard || groupCount >= maxForGroup) continue;
@@ -1000,6 +1002,7 @@ export function buildWebDeck(
       if (flags.isRadiant) radiantUsed = true;
       if (flags.isAceSpec) aceSpecUsed = true;
       if (flags.isPrism) prismUsed.add(normName);
+      if (flags.isGoldStar) goldStarUsed = true;
       nameCounts.set(countKey, curCnt + take);
       groupCounts.set(group, groupCount + take);
       if (!groupNameChoices.has(group)) groupNameChoices.set(group, copyNameKey);
