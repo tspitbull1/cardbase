@@ -72,9 +72,7 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
     OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'ace spec', 'prism star') \
     OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%')";
+)";
 
 const EXPANDED_BAN_SQL: &str = "(\
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, '') , 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('99','118')) OR \
@@ -799,7 +797,7 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 }
                 "Мульти-призові (2–3 карти призу: ex/V/GX)" => {
                     r_clauses.push(
-                        "(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') OR stage IN ('VMAX', 'VSTAR', 'V-UNION')))"
+                        "(supertype IN ('Покемон', 'Pokémon') AND (LOWER(COALESCE(name_en, '')) LIKE '% ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-ex' OR LOWER(COALESCE(name_en, '')) LIKE '%-gx' OR LOWER(COALESCE(name_en, '')) LIKE '% gx' OR LOWER(COALESCE(name_en, '')) LIKE '% v' OR LOWER(COALESCE(name_en, '')) LIKE '% vmax' OR LOWER(COALESCE(name_en, '')) LIKE '% vstar' OR LOWER(COALESCE(name_en, '')) LIKE '%tag team%' OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') OR stage IN ('VMAX', 'VSTAR', 'V-UNION', 'Легенда (LEGEND)')))"
                             .to_string(),
                     );
                 }
@@ -1161,16 +1159,14 @@ fn element_basic_energy_name(element: &str) -> Option<&'static str> {
     }
 }
 
-fn one_per_deck_flags(name_en: &str, subtype: &str, rules_summary: &str) -> (bool, bool, bool) {
-    let low_n = name_en.to_lowercase();
-    let low_s = subtype.to_lowercase();
-    let low_r = rules_summary.to_lowercase();
-    let is_radiant = low_n.starts_with("radiant ") || low_r.contains("radiant");
-    let is_ace_spec = low_s.contains("ace spec") || low_r.contains("ace spec");
+fn one_per_deck_flags(name_en: &str, subtype: &str, _rules_summary: &str) -> (bool, bool, bool) {
+    let low_n = normalized_card_name(name_en);
+    let low_s = normalized_card_name(subtype);
+    let is_radiant = low_n.starts_with("radiant ");
+    let is_ace_spec = low_s.contains("ace spec") || low_n.contains("ace spec");
     let is_prism_star = low_s.contains("prism")
         || low_n.contains("prism star")
-        || low_n.contains('◇')
-        || low_r.contains("prism star");
+        || low_n.contains('◇');
     (is_radiant, is_ace_spec, is_prism_star)
 }
 
