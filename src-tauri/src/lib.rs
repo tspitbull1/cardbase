@@ -3177,10 +3177,10 @@ mod tests {
         insert(
             "copycat_old",
             "Copycat",
-            "G",
-            "2023-08-01",
-            "2023",
-            r#"{"standard":"Legal"}"#,
+            "",
+            "2004-11-01",
+            "2004",
+            r#"{"expanded":"Legal"}"#,
             "Team Rocket Returns",
             "083/109",
             "Shuffle your hand into your deck. Then, draw a card for each card in your opponent's hand.",
@@ -3188,12 +3188,12 @@ mod tests {
         insert(
             "copycat_current",
             "Copycat",
-            "H",
-            "2024-04-05",
-            "2024",
-            r#"{"standard":"Legal"}"#,
-            "Temporal Forces",
-            "201/162",
+            "",
+            "2018-08-03",
+            "2018",
+            r#"{"expanded":"Legal"}"#,
+            "Celestial Storm",
+            "127/168",
             "Shuffle your hand into your deck. Then, draw cards until you have the same number of cards in your hand as your opponent has in theirs.",
         );
 
@@ -3325,10 +3325,10 @@ mod tests {
         );
         assert!(standard_ids.contains("std_current"));
         assert!(
-            standard_ids.contains("copycat_old"),
-            "officially recognized functionally identical Copycat wording must inherit current legality"
+            !standard_ids.contains("copycat_old"),
+            "Copycat's historical reprint example is Expanded-only, not Standard"
         );
-        assert!(standard_ids.contains("copycat_current"));
+        assert!(!standard_ids.contains("copycat_current"));
         assert!(
             !standard_ids.contains("std_stale"),
             "rotated print without equivalent reprint must be illegal"
@@ -3349,6 +3349,11 @@ mod tests {
             "pre-BW print should inherit legality from identical BW+ reprint"
         );
         assert!(expanded_ids.contains("exp_bw"));
+        assert!(
+            expanded_ids.contains("copycat_old"),
+            "officially recognized functionally identical Copycat wording must inherit Expanded legality"
+        );
+        assert!(expanded_ids.contains("copycat_current"));
         assert!(
             !expanded_ids.contains("exp_stale"),
             "pre-BW card without BW+ reprint must be illegal"
