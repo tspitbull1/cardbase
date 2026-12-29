@@ -3184,6 +3184,19 @@ mod tests {
         .unwrap();
         assert_eq!(expanded_deck.total_cards, 60);
         assert_evolution_prerequisites(&expanded_deck);
+        let mut expanded_groups: HashMap<String, usize> = HashMap::new();
+        let mut expanded_group_names: HashMap<String, String> = HashMap::new();
+        for entry in expanded_deck.entries.iter().filter(|entry| entry.category != "energy") {
+            let group = deck_copy_group(&entry.name_en);
+            let name_key = deck_copy_name_key(&entry.name_en);
+            if let Some(chosen) = expanded_group_names.get(&group) {
+                assert_eq!(chosen, &name_key, "Expanded deck mixed mutually exclusive errata names in {}", group);
+            } else {
+                expanded_group_names.insert(group.clone(), name_key);
+            }
+            *expanded_groups.entry(group.clone()).or_default() += entry.count;
+            assert!(expanded_groups[&group] <= 4, "Expanded copy group limit exceeded in {}", group);
+        }
         for e in expanded_deck.entries.iter().filter(|e| e.category != "energy") {
             assert_eq!(e.count <= 4, true, "Expanded copy limit exceeded for {}", e.name_en);
             let (set_name, number) = conn.query_row(
