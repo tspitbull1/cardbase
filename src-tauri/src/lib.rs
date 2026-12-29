@@ -1195,12 +1195,16 @@ fn deck_copy_name_key(name: &str) -> String {
 }
 
 fn deck_copy_group(name: &str) -> String {
-    match normalized_card_name(name).as_str() {
-        "professor's research" | "professor sycamore" | "professor juniper" => {
-            "errata:professor-research".to_string()
-        }
-        "boss's orders" | "lysandre" => "errata:gust-effect".to_string(),
-        other => format!("name:{}", other),
+    let normalized = normalized_card_name(name);
+    if normalized.starts_with("professor's research")
+        || normalized.starts_with("professor sycamore")
+        || normalized.starts_with("professor juniper")
+    {
+        "errata:professor-research".to_string()
+    } else if normalized.starts_with("boss's orders") || normalized == "lysandre" {
+        "errata:gust-effect".to_string()
+    } else {
+        format!("name:{}", normalized)
     }
 }
 
@@ -2805,6 +2809,14 @@ mod tests {
         assert_eq!(
             deck_copy_group("Professor's Research"),
             deck_copy_group("Professor Juniper")
+        );
+        assert_eq!(
+            deck_copy_group("Professor's Research (Professor Oak)"),
+            deck_copy_group("Professor Sycamore")
+        );
+        assert_eq!(
+            deck_copy_group("Boss's Orders (Giovanni)"),
+            deck_copy_group("Lysandre")
         );
         assert_eq!(
             deck_copy_group("Boss's Orders"),
