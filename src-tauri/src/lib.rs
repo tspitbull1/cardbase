@@ -1576,23 +1576,18 @@ fn generate_deck_in_conn(
             );
             let mut params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
             params.extend_from_slice(&year_params);
-            conn.query_row(&sql, params_from_iter(params), |r| {
+            match conn.query_row(&sql, params_from_iter(params), |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                 ))
-            })
-            .map(Some)
-            .or_else(|e| {
-                if e == rusqlite::Error::QueryReturnedNoRows {
-                    Ok(None)
-                } else {
-                    Err(e)
-                }
-            })
-            .map_err(|e| format!("Помилка добору базової енергії: {}", e))
+            }) {
+                Ok(row) => Ok(Some(row)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(format!("Помилка добору базової енергії: {}", e)),
+            }
         };
 
         let mut energy_row = query_energy(&energy_names)?;
