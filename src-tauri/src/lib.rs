@@ -2327,12 +2327,66 @@ mod tests {
     }
 
     #[test]
+    fn test_expanded_ban_list_is_print_specific() {
+        let banned = [
+            ("Lysandre's Trump Card", "Phantom Forces", "99/119"),
+            ("Lysandre's Trump Card", "Phantom Forces", "118/119"),
+            ("Archeops", "Noble Victories", "67/101"),
+            ("Archeops", "Dark Explorers", "110/108"),
+            ("Forest of Giant Plants", "Ancient Origins", "74/98"),
+            ("Ghetsis", "Plasma Freeze", "101/116"),
+            ("Ghetsis", "Plasma Freeze", "115/116"),
+            ("Hex Maniac", "Ancient Origins", "75a/98"),
+            ("Puzzle of Time", "BREAKpoint", "109/122"),
+            ("Delinquent", "BREAKpoint", "98b/122"),
+            ("Maxie's Hidden Ball Trick", "Primal Clash", "158/160"),
+            ("Unown", "Lost Thunder", "90/214"),
+            ("Unown", "Lost Thunder", "91/214"),
+            ("Jessie & James", "Hidden Fates", "58/68"),
+            ("Chip-Chip Ice Axe", "Unbroken Bonds", "165/214"),
+            ("Flabébé", "Forbidden Light", "83/131"),
+            ("Island Challenge Amulet", "Cosmic Eclipse", "265/236"),
+            ("Lt. Surge's Strategy", "Hidden Fates", "60/68"),
+            ("Marshadow", "SM Black Star Promos", "SM85"),
+            ("Mismagius", "Unbroken Bonds", "78/214"),
+            ("Red Card", "XY", "124/146"),
+            ("Red Card", "Generations", "71/83"),
+            ("Reset Stamp", "Unified Minds", "206a/236"),
+            ("Milotic", "Flashfire", "23/106"),
+            ("Oranguru", "Ultra Prism", "114/156"),
+            ("Sableye", "Dark Explorers", "62/108"),
+            ("Shaymin-EX", "Roaring Skies", "77a/108"),
+            ("Scoop Up Net", "Rebel Clash", "207/192"),
+            ("Duskull", "Cosmic Eclipse", "83/236"),
+            ("Flapple", "Shining Fates", "SV013/SV122"),
+            ("Flapple", "Astral Radiance", "TG02/TG30"),
+            ("Flapple", "SWSH Black Star Promos", "SWSH022"),
+            ("Medicham V", "Evolving Skies", "083/203"),
+            ("Medicham V", "Evolving Skies", "185/203"),
+            ("Medicham V", "Evolving Skies", "186/203"),
+        ];
+        for (name, set_name, number) in banned {
+            assert!(
+                expanded_banned_card(name, set_name, number),
+                "expected Expanded ban: {} {} {}",
+                name, set_name, number
+            );
+        }
+
+        assert!(!expanded_banned_card("Archeops", "Shining Legends", "105/73"));
+        assert!(!expanded_banned_card("Flapple", "Delta Reign", "022/141"));
+        assert!(!expanded_banned_card("Duskull", "Burning Shadows", "52/147"));
+        assert!(!expanded_banned_card("Double Colorless Energy", "Shining Legends", "69/73"));
+    }
+
+    #[test]
     fn test_format_legality_sql_uses_current_marks_and_separate_glc_pool() {
         let standard = format_legal_print_sql("standard");
         assert!(standard.contains("'H','I','J'"));
         assert!(!standard.contains("'G','H'"));
         let expanded = format_legal_print_sql("expanded");
         assert!(expanded.contains("'D','E','F','G','H','I','J'"));
+        assert!(expanded.contains(EXPANDED_BAN_SQL));
         let glc = format_legal_print_sql("glc");
         assert!(glc.contains("2011"));
         assert!(glc.contains(GLC_BAN_SQL));
