@@ -83,12 +83,12 @@ const GLC_BAN_SQL: &str = "(\
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND (card_number = '83' OR card_number LIKE '83/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'forest of giant plants' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND (card_number = '74' OR card_number LIKE '74/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'hiker' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%celestial storm%' AND (card_number = '133' OR card_number LIKE '133/%')) OR (LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv85%'))) OR \
-    (LOWER(TRIM(COALESCE(name_en, ''))) = 'kyogre' AND LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND (card_number = '21' OR card_number LIKE '21/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'kyogre' AND LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND CAST(card_number AS INTEGER) = 21) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number IN ('99', '118') OR card_number LIKE '99/%' OR card_number LIKE '118/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'marshadow' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' AND (card_number = '45' OR card_number LIKE '45/%')) OR LOWER(COALESCE(card_number, '')) LIKE 'sm85%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'oranguru' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ultra prism%' AND (card_number = '114' OR card_number LIKE '114/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'pokemon research lab' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND (card_number = '205' OR card_number LIKE '205/%')) OR \
-    (LOWER(TRIM(COALESCE(name_en, ''))) = 'raikou' AND LOWER(COALESCE(set_name_en, '')) LIKE '%vivid voltage%' AND (card_number = '50' OR card_number LIKE '50/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'raikou' AND LOWER(COALESCE(set_name_en, '')) LIKE '%vivid voltage%' AND CAST(card_number AS INTEGER) = 50) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'twin energy' AND LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND (card_number IN ('174', '209') OR card_number LIKE '174/%' OR card_number LIKE '209/%'))\
 )";
 
@@ -952,6 +952,7 @@ fn normalized_card_name(value: &str) -> String {
         .to_lowercase()
         .replace('’', "'")
         .replace('‘', "'")
+        .replace('é', "e")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -971,7 +972,7 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
     let name = normalized_card_name(name);
     let set_name = normalized_card_name(set_name);
     let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
-    let is_num = |n: &str| number == n || number.starts_with(&format!("{} ", n));
+    let is_num = |n: &str| number.trim_start_matches('0') == n;
     match name.as_str() {
         "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
         "dimension valley" => set_name.contains("phantom forces") && is_num("93"),
@@ -2202,13 +2203,13 @@ mod tests {
             ("Forest of Giant Plants", "Ancient Origins", "74/98", "2015-08-12"),
             ("Hiker", "Celestial Storm", "133/168", "2018-08-03"),
             ("Hiker", "Hidden Fates", "SV85/SV94", "2019-08-23"),
-            ("Kyogre", "Shining Fates", "21/72", "2021-02-19"),
+            ("Kyogre", "Shining Fates", "021/072", "2021-02-19"),
             ("Lysandre's Trump Card", "Phantom Forces", "99/119", "2014-11-05"),
             ("Marshadow", "Shining Legends", "45/73", "2017-10-06"),
             ("Marshadow", "SM Black Star Promos", "SM85", "2017-11-03"),
             ("Oranguru", "Ultra Prism", "114/156", "2018-02-02"),
             ("Pokémon Research Lab", "Unified Minds", "205/236", "2019-08-02"),
-            ("Raikou", "Vivid Voltage", "50/185", "2020-11-13"),
+            ("Raikou", "Vivid Voltage", "050/185", "2020-11-13"),
             ("Twin Energy", "Rebel Clash", "174/192", "2020-05-01"),
             ("Twin Energy", "Rebel Clash", "209/192", "2020-05-01"),
         ];
