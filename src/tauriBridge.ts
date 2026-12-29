@@ -874,7 +874,7 @@ export function buildWebDeck(
     if (mode === "standard") legal = isFormatLegal(c, "standard", cards);
     else if (mode === "expanded") legal = isFormatLegal(c, "expanded", cards);
     else if (mode === "glc") legal = isFormatLegal(c, "glc", cards);
-    else if (mode === "prerelease") legal = isLegalityAllowed(c, "standard");
+    else if (mode === "prerelease") legal = isLegalityAllowed(c, "standard") && !isTournamentIllegalCard(c);
     if (!legal) return false;
     if (forbidRuleBox && !isGlc && isRuleBoxCard(c)) return false;
     return true;
