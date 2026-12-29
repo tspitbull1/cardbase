@@ -2488,7 +2488,7 @@ mod tests {
                     weaknesses_str, resistances_str, regulation_mark, release_date,
                     release_year, legalities_json, set_name_en, card_number, stage, primary_element
                 ) VALUES (?1, ?2, 'Trainer', 'Item', ?3, '', '', '', '', '', '', '', '', ?4, ?5, ?6, ?7, ?8, ?9, '', '')",
-                params![id, name, rules, mark, date, year, legalities, set_name, number],
+                rusqlite::params![id, name, rules, mark, date, year, legalities, set_name, number],
             ).unwrap();
         };
 
@@ -2513,7 +2513,7 @@ mod tests {
         let standard_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("standard"));
         let standard_ids: HashSet<String> = conn.prepare(&standard_sql).unwrap()
             .query_map([], |row| row.get(0)).unwrap()
-            .collect::<Result<HashSet<_>, _>>().unwrap();
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
         assert!(standard_ids.contains("std_old"), "old Standard print should inherit current reprint legality");
         assert!(standard_ids.contains("std_current"));
         assert!(!standard_ids.contains("std_stale"), "rotated print without equivalent reprint must be illegal");
@@ -2521,7 +2521,7 @@ mod tests {
         let expanded_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("expanded"));
         let expanded_ids: HashSet<String> = conn.prepare(&expanded_sql).unwrap()
             .query_map([], |row| row.get(0)).unwrap()
-            .collect::<Result<HashSet<_>, _>>().unwrap();
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
         assert!(expanded_ids.contains("exp_old"), "pre-BW print should inherit legality from identical BW+ reprint");
         assert!(expanded_ids.contains("exp_bw"));
         assert!(!expanded_ids.contains("exp_stale"), "pre-BW card without BW+ reprint must be illegal");
