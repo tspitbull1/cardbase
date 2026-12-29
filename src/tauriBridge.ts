@@ -885,7 +885,14 @@ export function buildWebDeck(
   const formatPool = cards.filter(matchesFormat);
   const commonPool = formatPool.filter(matchesYear);
   const availableElements = Array.from(new Set(commonPool.filter(isPokemonCard)
-    .map((c) => String(c.primary_element || "").trim()).filter(Boolean)));
+    .flatMap((c) => {
+      const raw = safeParseJson<any>(c.types, []);
+      const types = Array.isArray(raw) ? raw : [];
+      const printed = types.map((value: any) =>
+        typeof value === "string" ? value : value?.type || value?.name || value?.element
+      ).filter(Boolean);
+      return [...printed, c.primary_element].map((value) => String(value || "").trim()).filter(Boolean);
+    })));
   const requestedElements = Array.isArray(req.elements) ? req.elements.filter(Boolean) : [];
   const requestedPool = requestedElements.length
     ? availableElements.filter((e) => requestedElements.some((r) => canonicalElement(r) === canonicalElement(e)))
