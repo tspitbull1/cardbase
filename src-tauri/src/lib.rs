@@ -418,12 +418,12 @@ fn get_db_path() -> PathBuf {
     }
     if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
         let p = PathBuf::from(env_path.trim());
-        if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
+        if !p.as_os_str().is_empty() && validate_sqlite_db(&p).is_ok() {
             return p;
         }
     }
     let user_db = fallback_user_data_dir().join("guppylm_cards.db");
-    if is_valid_db_file(&user_db) {
+    if validate_sqlite_db(&user_db).is_ok() {
         return user_db;
     }
     find_bundled_db(None).unwrap_or(user_db)
