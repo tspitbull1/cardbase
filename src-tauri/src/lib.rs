@@ -87,7 +87,7 @@ const GLC_BAN_SQL: &str = "(\
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number IN ('99', '118') OR card_number LIKE '99/%' OR card_number LIKE '118/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'marshadow' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' AND (card_number = '45' OR card_number LIKE '45/%')) OR LOWER(COALESCE(card_number, '')) LIKE 'sm85%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'oranguru' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ultra prism%' AND (card_number = '114' OR card_number LIKE '114/%')) OR \
-    (LOWER(TRIM(COALESCE(name_en, ''))) = 'pokemon research lab' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND (card_number = '205' OR card_number LIKE '205/%')) OR \
+    (LOWER(REPLACE(TRIM(COALESCE(name_en, '')), 'é', 'e')) = 'pokemon research lab' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND (card_number = '205' OR card_number LIKE '205/%')) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'raikou' AND LOWER(COALESCE(set_name_en, '')) LIKE '%vivid voltage%' AND CAST(card_number AS INTEGER) = 50) OR \
     (LOWER(TRIM(COALESCE(name_en, ''))) = 'twin energy' AND LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND (card_number IN ('174', '209') OR card_number LIKE '174/%' OR card_number LIKE '209/%'))\
 )";
