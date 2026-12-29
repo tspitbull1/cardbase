@@ -1363,7 +1363,7 @@ fn element_english_name(element: &str) -> Option<&'static str> {
         "трава" | "grass" => Some("grass"),
         "електрика" | "lightning" | "electric" => Some("lightning"),
         "психіка" | "psychic" => Some("psychic"),
-        "бій" | "fighting" => Some("fighting"),
+        "бій" | "бойовий" | "fighting" => Some("fighting"),
         "темрява" | "darkness" => Some("darkness"),
         "метал" | "metal" => Some("metal"),
         "фея" | "fairy" => Some("fairy"),
