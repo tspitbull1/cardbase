@@ -158,14 +158,14 @@ def main() -> None:
         manifest = manifest.replace("</application>", components, 1)
         manifest_path.write_text(manifest, encoding="utf-8")
 
-    # Patch Tauri's generated app/build.gradle.kts: compileSdk 36 (required by :tauri-android), stable targetSdk 35 + WorkManager & Coroutines
+    # Patch Tauri's generated app/build.gradle.kts: compileSdk 36 (required by :tauri-android), stable targetSdk 36 + WorkManager & Coroutines
     gradle_path = TAURI_ANDROID_APP / "build.gradle.kts"
     gradle = gradle_path.read_text(encoding="utf-8")
     gradle = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 36", gradle)
     gradle = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 36", gradle)
-    if not re.search(r"compileSdk\\s*=\\s*36", gradle):
+    if not re.search(r"compileSdk\s*=\s*36", gradle):
         sys.exit("Generated Tauri Android project did not accept compileSdk 36.")
-    if not re.search(r"targetSdk\\s*=\\s*36", gradle):
+    if not re.search(r"targetSdk\s*=\s*36", gradle):
         sys.exit("Generated Tauri Android project did not accept targetSdk 36.")
     if "work-runtime-ktx" not in gradle:
         extra_deps = """
@@ -235,7 +235,7 @@ dependencyResolutionManagement {
     if "androidx.room.RoomDatabase" not in existing_pg:
         pg_path.write_text(existing_pg + pg_extra, encoding="utf-8")
 
-    print("Injected Widget + FastSwitchService + Live Wallpaper into Tauri Android project (compileSdk 36 / targetSdk 35).")
+    print("Injected Widget + FastSwitchService + Live Wallpaper into Tauri Android project (compileSdk 36 / targetSdk 36).")
 
 
 if __name__ == "__main__":
