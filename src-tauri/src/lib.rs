@@ -2961,6 +2961,37 @@ mod tests {
     #[test]
     fn test_generate_deck_invariants() {
         let conn = test_db_conn();
+        let assert_evolution_prerequisites = |deck: &GeneratedDeckResult| {
+            for entry in deck.entries.iter().filter(|entry| entry.category == "pokemon") {
+                let parent: String = conn.query_row(
+                    "SELECT COALESCE(evolves_from, '') FROM cards WHERE id = ?1",
+                    [&entry.card_id],
+                    |row| row.get(0),
+                ).unwrap();
+                if parent.trim().is_empty() {
+                    continue;
+                }
+                let parent_key = normalized_card_name(&parent);
+                let parent_supertype: String = conn.query_row(
+                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(TRIM(name_en)) = ?1 LIMIT 1), '')",
+                    [&parent_key],
+                    |row| row.get(0),
+                ).unwrap();
+                if parent_supertype.to_lowercase().contains("trainer")
+                    || parent_supertype.to_lowercase().contains("тренер")
+                {
+                    assert!(deck.entries.iter().any(|candidate| candidate.category == "trainer"
+                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        "Restored Pokémon {} is missing fossil prerequisite {}",
+                        entry.name_en, parent);
+                } else {
+                    assert!(deck.entries.iter().any(|candidate| candidate.category == "pokemon"
+                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        "Evolution {} is missing parent Pokémon {}",
+                        entry.name_en, parent);
+                }
+            }
+        };
 
         // Standard 60
         let std_deck = generate_deck_in_conn(
@@ -2976,6 +3007,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std_deck.total_cards, 60);
+        assert_evolution_prerequisites(&std_deck);
         assert!(std_deck.entries.iter().all(|e| {
             let name = e.name_en.to_lowercase();
             !name.contains("v-union") && !name.ends_with(" legend")
@@ -3013,6 +3045,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(expanded_deck.total_cards, 60);
+        assert_evolution_prerequisites(&expanded_deck);
         for e in expanded_deck.entries.iter().filter(|e| e.category != "energy") {
             assert_eq!(e.count <= 4, true, "Expanded copy limit exceeded for {}", e.name_en);
             let (set_name, number) = conn.query_row(
@@ -3038,6 +3071,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(glc_deck.total_cards, 60);
+        assert_evolution_prerequisites(&glc_deck);
         let mut glc_groups: HashMap<String, usize> = HashMap::new();
         let mut glc_group_names: HashMap<String, String> = HashMap::new();
         for e in glc_deck.entries.iter().filter(|e| e.category != "energy") {
