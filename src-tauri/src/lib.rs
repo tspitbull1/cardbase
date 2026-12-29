@@ -1776,45 +1776,36 @@ mod commands {
         exclude_ids: Option<Vec<String>>,
     ) -> Result<PokemonCard, String> {
         state.with_conn(|conn| {
-            let (where_sql, mut params) = build_filter_where(&filter);
+            let (mut where_sql, mut params) = build_filter_where(&filter);
             let order_sql = build_order_by(&filter.sort_by);
+            let excl = exclude_ids.unwrap_or_default();
+            if !excl.is_empty() {
+                let placeholders = vec!["?"; excl.len()].join(", ");
+                where_sql = format!("({}) AND c.id NOT IN ({})", where_sql, placeholders);
+                for id in excl {
+                    params.push(SqlValue::Text(id));
+                }
+            }
+
+            let count_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
+            let total: usize = conn
+                .query_row(&count_sql, params_from_iter(params.clone()), |row| row.get::<_, i64>(0))
+                .map_err(|e| e.to_string())? as usize;
+            if total == 0 {
+                return Err("За фільтрами не залишилося карток (можливо, усі виключені)".to_string());
+            }
 
             if order_sql == "RANDOM()" {
-                let excl = exclude_ids.unwrap_or_default();
-                if !excl.is_empty() {
-                    let placeholders = vec!["?"; excl.len()].join(", ");
-                    let sql_excl = format!(
-                        "SELECT {} FROM cards c WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                        CARD_SELECT_COLS, where_sql, placeholders
-                    );
-                    let mut params_excl = params.clone();
-                    for eid in excl {
-                        params_excl.push(SqlValue::Text(eid));
-                    }
-                    if let Ok(card) = query_card_by_sql(conn, &sql_excl, params_excl) {
-                        return Ok(card);
-                    }
-                }
                 let sql = format!(
-                    "SELECT {} FROM cards c WHERE {} ORDER BY RANDOM() LIMIT 1",
+                    "SELECT {} FROM cards c WHERE ({}) ORDER BY RANDOM() LIMIT 1",
                     CARD_SELECT_COLS, where_sql
                 );
                 query_card_by_sql(conn, &sql, params)
             } else {
-                let count_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
-                let total: usize = conn
-                    .query_row(&count_sql, params_from_iter(params.clone()), |row| {
-                        row.get::<_, i64>(0)
-                    })
-                    .map_err(|e| e.to_string())? as usize;
-
-                if total == 0 {
-                    return Err("За заданими фільтрами карток не знайдено".to_string());
-                }
                 let offset = seq_index % total;
                 params.push(SqlValue::Integer(offset as i64));
                 let sql = format!(
-                    "SELECT {} FROM cards c WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
+                    "SELECT {} FROM cards c WHERE ({}) ORDER BY {} LIMIT 1 OFFSET ?",
                     CARD_SELECT_COLS, where_sql, order_sql
                 );
                 query_card_by_sql(conn, &sql, params)
