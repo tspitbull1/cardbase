@@ -2443,6 +2443,27 @@ mod tests {
     }
 
     #[test]
+    fn test_expanded_catalog_has_no_unbacked_pre_black_white_legalities() {
+        let conn = test_db_conn();
+        let reprint = reprint_equivalent_sql(&format_legal_print_sql("expanded"));
+        let sql = format!(
+            "SELECT COUNT(*) FROM cards c \
+             WHERE CAST(SUBSTR(COALESCE(c.release_date, ''), 1, 4) AS INTEGER) BETWEEN 1900 AND 2010 \
+               AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": true%' \
+                    OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": \\"legal\\"%') \
+               AND NOT ({})",
+            reprint
+        );
+        let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(
+            stale_count,
+            0,
+            "catalog contains {} pre-Black & White Expanded-legal cards without an identical Black & White+ reprint",
+            stale_count
+        );
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
