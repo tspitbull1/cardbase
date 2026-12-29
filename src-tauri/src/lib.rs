@@ -1191,6 +1191,7 @@ fn generate_deck_in_conn(
         name_en: String,
         subtype: String,
         stage: String,
+        evolves_from: String,
         element: String,
         set_info: String,
         rules_summary: String,
@@ -1205,7 +1206,7 @@ fn generate_deck_in_conn(
         let sql = format!(
             "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
              COALESCE(c.card_subtype_ua, c.card_subtype_en, ''), COALESCE(c.stage, ''), \
-             COALESCE(c.primary_element, ''), \
+             COALESCE(c.evolves_from, ''), COALESCE(c.primary_element, ''), \
              COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, ''), \
              COALESCE(c.rules_summary, '') \
              FROM cards c WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
@@ -1223,9 +1224,10 @@ fn generate_deck_in_conn(
                 name_en: r.get(2)?,
                 subtype: r.get(3)?,
                 stage: r.get(4)?,
-                element: r.get(5)?,
-                set_info: r.get(6)?,
-                rules_summary: r.get(7)?,
+                evolves_from: r.get(5)?,
+                element: r.get(6)?,
+                set_info: r.get(7)?,
+                rules_summary: r.get(8)?,
             })
         }).map_err(|e| format!("Помилка читання кандидатів генератора: {}", e))?;
 
@@ -1239,6 +1241,7 @@ fn generate_deck_in_conn(
     let mut entries: Vec<DeckEntry> = Vec::new();
     let mut name_counts: HashMap<String, usize> = HashMap::new();
     let mut group_counts: HashMap<String, usize> = HashMap::new();
+    let mut selected_pokemon_names: HashSet<String> = HashSet::new();
     let mut ace_spec_used = false;
     let mut radiant_used = false;
     let mut prism_used = HashSet::new();
@@ -1257,9 +1260,17 @@ fn generate_deck_in_conn(
                 if added >= needed {
                     break;
                 }
-                let norm_name = c.name_en.trim().to_lowercase();
+                let norm_name = normalized_card_name(&c.name_en);
                 if norm_name.is_empty() {
                     continue;
+                }
+                if cat == "pokemon" {
+                    let parent = normalized_card_name(&c.evolves_from);
+                    let stage = c.stage.to_lowercase();
+                    let is_evolution = matches!(stage.as_str(), "стадія 1" | "стадія 2" | "vmax" | "vstar" | "мега-еволюція (mega)");
+                    if (is_evolution && parent.is_empty()) || (!parent.is_empty() && !selected_pokemon_names.contains(&parent)) {
+                        continue;
+                    }
                 }
                 let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
                 if is_rad && radiant_used {
@@ -1295,8 +1306,15 @@ fn generate_deck_in_conn(
                 if is_prism {
                     prism_used.insert(norm_name.clone());
                 }
-                name_counts.insert(norm_name, cur_cnt + take);
+                name_counts.insert(norm_name.clone(), cur_cnt + take);
                 group_counts.insert(group, group_count + take);
+                if cat == "pokemon" {
+                    selected_pokemon_names.insert(norm_name);
+                    let local_name = normalized_card_name(&c.name_uk);
+                    if !local_name.is_empty() {
+                        selected_pokemon_names.insert(local_name);
+                    }
+                }
 
                 if let Some(existing) = entries.iter_mut().find(|e| e.card_id == c.id) {
                     existing.count += take;
