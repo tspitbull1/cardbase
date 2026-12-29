@@ -1341,7 +1341,8 @@ fn generate_deck_in_conn(
 
     // 1. Pokémon: primary type OR a printed dual type may match the selected GLC type.
     let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
-    let evo_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
+    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage = 'Стадія 1'";
+    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
     let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?)";
     let basic_target = if archetype == "aggro" {
         (target_poke * 2) / 3
@@ -1358,7 +1359,15 @@ fn generate_deck_in_conn(
     );
     if poke_added < target_poke {
         poke_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, evo_where, &elem_params, 160)?,
+            fetch_candidates(&common_where, &year_params, stage1_where, &elem_params, 160)?,
+            target_poke - poke_added,
+            "pokemon",
+            copies_poke,
+        );
+    }
+    if poke_added < target_poke {
+        poke_added += add_cards_from_pool(
+            fetch_candidates(&common_where, &year_params, advanced_where, &elem_params, 160)?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
@@ -1371,7 +1380,7 @@ fn generate_deck_in_conn(
                 &year_params,
                 any_elem_poke_where,
                 &elem_params,
-                240,
+                320,
             )?,
             target_poke - poke_added,
             "pokemon",
