@@ -1084,9 +1084,11 @@ export function buildWebDeck(
     const source = preferred.length ? preferred : matches;
     return source[Math.floor(Math.random() * source.length)];
   };
-  const primaryEnergy = pickBasicEnergy(commonPool, exactBasicRegex) || pickBasicEnergy(commonPool, anyBasicRegex);
+  // Basic Energy remains legal regardless of the selected Pokémon/Trainer year window.
+  // Keep the format legality check, but draw energy from formatPool rather than commonPool.
+  const primaryEnergy = pickBasicEnergy(formatPool, exactBasicRegex) || pickBasicEnergy(formatPool, anyBasicRegex);
   if (!primaryEnergy && energyNeed > 0) {
-    throw new Error("У вибраному форматі та діапазоні років немає легальної базової Енергії");
+    throw new Error("У вибраному форматі немає легальної базової Енергії");
   }
   if (primaryEnergy && energyNeed > 0) {
     entries.push({
