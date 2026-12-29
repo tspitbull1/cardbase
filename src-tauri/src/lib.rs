@@ -1488,15 +1488,14 @@ fn element_basic_energy_name(element: &str) -> Option<&'static str> {
     }
 }
 
-fn one_per_deck_flags(name_en: &str, subtype: &str, _rules_summary: &str) -> (bool, bool, bool, bool) {
+fn one_per_deck_flags(name_en: &str, subtype: &str, _rules_summary: &str) -> (bool, bool, bool) {
     let low_n = normalized_card_name(name_en);
     let low_s = normalized_card_name(subtype);
     let is_radiant = low_n.starts_with("radiant ");
     let is_ace_spec = low_s.contains("ace spec") || low_n.contains("ace spec");
     let is_prism_star =
         low_s.contains("prism") || low_n.contains("prism star") || low_n.contains('◇');
-    let is_gold_star_or_shining = low_n.contains('☆') || low_n.contains('★') || low_n.starts_with("shining ");
-    (is_radiant, is_ace_spec, is_prism_star, is_gold_star_or_shining)
+    (is_radiant, is_ace_spec, is_prism_star)
 }
 
 fn generate_deck_in_conn(
@@ -1729,9 +1728,8 @@ fn generate_deck_in_conn(
     let mut ace_spec_used = false;
     let mut radiant_used = false;
     let mut prism_used = HashSet::new();
-    let mut gold_star_used = false;
 
-    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool, bool) {
+    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool) {
         one_per_deck_flags(&c.name_en, &c.subtype, &c.rules_summary)
     };
 
@@ -1812,10 +1810,7 @@ fn generate_deck_in_conn(
             if cat == "pokemon" && (is_v_union || is_legend) {
                 continue; // These are multi-card packages; do not generate incomplete halves.
             }
-            let (is_rad, is_ace, is_prism, is_gold_star) = is_one_per_deck(&c);
-            if is_gold_star && gold_star_used {
-                continue;
-            }
+            let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
             if is_rad && radiant_used {
                 continue;
             }
@@ -1843,7 +1838,7 @@ fn generate_deck_in_conn(
             };
             let group_count = *group_counts.get(&group).unwrap_or(&0);
             let cur_cnt = *name_counts.get(&count_key).unwrap_or(&0);
-            let is_single = is_rad || is_ace || is_prism || is_gold_star;
+            let is_single = is_rad || is_ace || is_prism;
             let max_for_card = if is_single || is_v_union {
                 1
             } else {
@@ -1866,9 +1861,6 @@ fn generate_deck_in_conn(
             }
             if is_prism {
                 prism_used.insert(norm_name.clone());
-            }
-            if is_gold_star {
-                gold_star_used = true;
             }
             name_counts.insert(count_key, cur_cnt + take);
             group_counts.insert(group.clone(), group_count + take);
