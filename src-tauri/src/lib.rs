@@ -2829,7 +2829,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE cards (
-                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT, card_subtype_ua TEXT,
                 rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
                 hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
                 regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
