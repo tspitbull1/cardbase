@@ -2467,6 +2467,69 @@ mod tests {
     }
 
     #[test]
+    fn test_reprint_inheritance_and_format_bans_in_isolated_catalog() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
+                hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
+                regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
+                set_name_en TEXT, card_number TEXT, stage TEXT, primary_element TEXT
+            );"
+        ).unwrap();
+
+        let insert = |id: &str, name: &str, mark: &str, date: &str, year: &str,
+                      legalities: &str, set_name: &str, number: &str, rules: &str| {
+            conn.execute(
+                "INSERT INTO cards (
+                    id, name_en, supertype, card_subtype_en, rules_fixed, rules_summary,
+                    attacks_json, ancient_trait_json, hp, types, retreat_cost,
+                    weaknesses_str, resistances_str, regulation_mark, release_date,
+                    release_year, legalities_json, set_name_en, card_number, stage, primary_element
+                ) VALUES (?1, ?2, 'Trainer', 'Item', ?3, '', '', '', '', '', '', '', '', ?4, ?5, ?6, ?7, ?8, ?9, '', '')",
+                params![id, name, rules, mark, date, year, legalities, set_name, number],
+            ).unwrap();
+        };
+
+        insert("std_old", "Example Trainer", "G", "2023-08-01", "2023",
+            r#"{"standard":"Legal"}"#, "Old Set", "001/100", "Draw two cards.");
+        insert("std_current", "Example Trainer", "H", "2024-03-22", "2024",
+            r#"{"standard":"Legal"}"#, "Current Set", "001/100", "Draw two cards.");
+        insert("std_stale", "Stale Trainer", "G", "2023-08-01", "2023",
+            r#"{"standard":"Legal"}"#, "Old Set", "002/100", "Different effect.");
+
+        insert("exp_old", "Classic Item", "", "2009-01-01", "2009",
+            r#"{"expanded":"Legal"}"#, "Diamond & Pearl", "001/100", "Search your deck.");
+        insert("exp_bw", "Classic Item", "D", "2011-11-01", "2011",
+            r#"{"expanded":"Legal"}"#, "Black & White", "001/100", "Search your deck.");
+        insert("exp_stale", "Legacy Only Item", "", "2009-01-01", "2009",
+            r#"{"expanded":"Legal"}"#, "Diamond & Pearl", "002/100", "Different old effect.");
+        insert("exp_forest_banned", "Forest of Giant Plants", "", "2015-08-12", "2015",
+            r#"{"expanded":"Legal"}"#, "Ancient Origins", "74/98", "Once during each player's turn.");
+        insert("exp_flapple_other", "Flapple", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "A different Flapple card effect.");
+
+        let standard_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("standard"));
+        let standard_ids: HashSet<String> = conn.prepare(&standard_sql).unwrap()
+            .query_map([], |row| row.get(0)).unwrap()
+            .collect::<Result<HashSet<_>, _>>().unwrap();
+        assert!(standard_ids.contains("std_old"), "old Standard print should inherit current reprint legality");
+        assert!(standard_ids.contains("std_current"));
+        assert!(!standard_ids.contains("std_stale"), "rotated print without equivalent reprint must be illegal");
+
+        let expanded_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("expanded"));
+        let expanded_ids: HashSet<String> = conn.prepare(&expanded_sql).unwrap()
+            .query_map([], |row| row.get(0)).unwrap()
+            .collect::<Result<HashSet<_>, _>>().unwrap();
+        assert!(expanded_ids.contains("exp_old"), "pre-BW print should inherit legality from identical BW+ reprint");
+        assert!(expanded_ids.contains("exp_bw"));
+        assert!(!expanded_ids.contains("exp_stale"), "pre-BW card without BW+ reprint must be illegal");
+        assert!(!expanded_ids.contains("exp_forest_banned"), "specific Expanded banned printing must be excluded");
+        assert!(expanded_ids.contains("exp_flapple_other"), "different Flapple printing must not be banned by name alone");
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
