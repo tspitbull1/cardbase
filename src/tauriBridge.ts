@@ -355,6 +355,43 @@ function cardCollectorNumber(c: any): string {
   return String(c?.card_number || "").trim().split("/")[0].toLowerCase();
 }
 
+function isExpandedBannedCard(c: any): boolean {
+  const name = normalizedCardName(c?.name_en);
+  const set = cardSetName(c);
+  const number = cardCollectorNumber(c).replace(/^0+/, "");
+  const n = (value: string) => number === value;
+  if (name === "lysandre's trump card") return set.includes("phantom forces") && (n("99") || n("118"));
+  if (name === "archeops") return (set.includes("noble victories") && n("67")) || (set.includes("dark explorers") && n("110"));
+  if (name === "forest of giant plants") return set.includes("ancient origins") && n("74");
+  if (name === "ghetsis") return set.includes("plasma freeze") && (n("101") || n("115"));
+  if (name === "hex maniac") return set.includes("ancient origins") && (n("75") || n("75a"));
+  if (name === "puzzle of time") return set.includes("breakpoint") && n("109");
+  if (name === "delinquent") return set.includes("breakpoint") && (n("98") || n("98a") || n("98b"));
+  if (name === "maxie's hidden ball trick") return set.includes("primal clash") && (n("133") || n("158"));
+  if (name === "unown") return set.includes("lost thunder") && (n("90") || n("91"));
+  if (name === "jessie & james") return set.includes("hidden fates") && (n("58") || n("68"));
+  if (name === "chip-chip ice axe") return set.includes("unbroken bonds") && n("165");
+  if (name === "flabebe") return set.includes("forbidden light") && n("83");
+  if (name === "island challenge amulet") return set.includes("cosmic eclipse") && (n("194") || n("265"));
+  if (name === "lt. surge's strategy") return (set.includes("unbroken bonds") && n("178")) || (set.includes("hidden fates") && n("60"));
+  if (name === "marshadow") return (set.includes("shining legends") && n("45")) || number === "sm85";
+  if (name === "mismagius") return set.includes("unbroken bonds") && n("78");
+  if (name === "red card") return (set.includes("xy") && n("124")) || (set.includes("generations") && n("71"));
+  if (name === "reset stamp") return set.includes("unified minds") && (n("206") || n("206a") || n("253"));
+  if (name === "milotic") return set.includes("flashfire") && n("23");
+  if (name === "oranguru") return set.includes("ultra prism") && n("114");
+  if (name === "sableye") return set.includes("dark explorers") && n("62");
+  if (name === "shaymin-ex") return set.includes("roaring skies") && (n("77") || n("77a") || n("106"));
+  if (name === "scoop up net") return set.includes("rebel clash") && (n("165") || n("207"));
+  if (name === "duskull") return set.includes("cosmic eclipse") && n("83");
+  if (name === "flapple") return (set.includes("rebel clash") && n("22")) ||
+    (set.includes("shining fates") && number === "sv013") ||
+    (set.includes("astral radiance") && number === "tg02") ||
+    (set.includes("promo") && number === "swsh022");
+  if (name === "medicham v") return set.includes("evolving skies") && (n("83") || n("185") || n("186"));
+  return false;
+}
+
 function isGlcBannedCard(c: any): boolean {
   const name = normalizedCardName(c?.name_en);
   const set = cardSetName(c);
@@ -393,15 +430,23 @@ function isGlcPoolPrint(c: any): boolean {
 function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards: any[]): boolean {
   if (format === "glc") {
     if (isGlcBannedCard(c) || isRuleBoxCard(c)) return false;
+    if (allCards.some((other) => isGlcBannedCard(other) && sameFunctionalCardText(c, other))) return false;
     return isGlcPoolPrint(c) || allCards.some((other) =>
       isGlcPoolPrint(other) && sameFunctionalCardText(c, other)
     );
   }
+  if (format === "expanded") {
+    if (isExpandedBannedCard(c) || allCards.some((other) =>
+      isExpandedBannedCard(other) && sameFunctionalCardText(c, other)
+    )) return false;
+  }
   const legalMarks = format === "standard" ? STANDARD_REGULATION_MARKS : EXPANDED_REGULATION_MARKS;
   const hasLegalPrint = (card: any): boolean => {
+    if (format === "expanded" && isExpandedBannedCard(card)) return false;
     const mark = String(card?.regulation_mark || "").trim().toUpperCase();
     // Якщо друк має позначку ротації, вона має пріоритет над застарілим legalities_json.
     if (mark && mark !== "NONE" && mark !== "NULL") return legalMarks.has(mark);
+    if (format === "expanded" && getCardYear(card) < 2011) return false;
     return isLegalityAllowed(card, format);
   };
   if (hasLegalPrint(c)) return true;
