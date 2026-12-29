@@ -2183,6 +2183,92 @@ mod tests {
     }
 
     #[test]
+    fn test_errata_copy_groups_and_constructed_limits() {
+        assert_eq!(
+            deck_copy_group("Professor's Research"),
+            deck_copy_group("Professor Sycamore")
+        );
+        assert_eq!(
+            deck_copy_group("Professor Juniper"),
+            deck_copy_group("Professor's Research")
+        );
+        assert_eq!(
+            deck_copy_group("Boss's Orders"),
+            deck_copy_group("Lysandre")
+        );
+        assert_ne!(
+            deck_copy_group("Boss's Orders"),
+            deck_copy_group("Team Rocket's Handiwork")
+        );
+    }
+
+    #[test]
+    fn test_glc_ban_list_is_print_specific() {
+        let banned = [
+            ("Chip-Chip Ice Axe", "Unbroken Bonds", "165/214", "2019-05-03"),
+            ("Dimension Valley", "Phantom Forces", "93/119", "2014-11-05"),
+            ("Double Colorless Energy", "Shining Legends", "69/73", "2017-10-06"),
+            ("Duskull", "Cosmic Eclipse", "83/236", "2019-11-01"),
+            ("Forest of Giant Plants", "Ancient Origins", "74/98", "2015-08-12"),
+            ("Hiker", "Celestial Storm", "133/168", "2018-08-03"),
+            ("Hiker", "Hidden Fates", "SV85/SV94", "2019-08-23"),
+            ("Kyogre", "Shining Fates", "21/72", "2021-02-19"),
+            ("Lysandre's Trump Card", "Phantom Forces", "99/119", "2014-11-05"),
+            ("Marshadow", "Shining Legends", "45/73", "2017-10-06"),
+            ("Marshadow", "SM Black Star Promos", "SM85", "2017-11-03"),
+            ("Oranguru", "Ultra Prism", "114/156", "2018-02-02"),
+            ("Pokémon Research Lab", "Unified Minds", "205/236", "2019-08-02"),
+            ("Raikou", "Vivid Voltage", "50/185", "2020-11-13"),
+            ("Twin Energy", "Rebel Clash", "174/192", "2020-05-01"),
+            ("Twin Energy", "Rebel Clash", "209/192", "2020-05-01"),
+        ];
+        for (name, set_name, number, date) in banned {
+            assert!(
+                glc_banned_card(name, set_name, number, date),
+                "expected GLC ban: {} {} {}",
+                name, set_name, number
+            );
+        }
+
+        assert!(!glc_banned_card(
+            "Duskull", "Burning Shadows", "52/147", "2017-08-04"
+        ));
+        assert!(!glc_banned_card(
+            "Double Colorless Energy", "Celebrations", "140/159", "2021-10-08"
+        ));
+        assert!(!glc_banned_card(
+            "Hiker", "Hidden Fates", "SV84/SV94", "2019-08-23"
+        ));
+    }
+
+    #[test]
+    fn test_format_legality_sql_uses_current_marks_and_separate_glc_pool() {
+        let standard = format_legal_print_sql("standard");
+        assert!(standard.contains("'H','I','J'"));
+        assert!(!standard.contains("'G','H'"));
+        let expanded = format_legal_print_sql("expanded");
+        assert!(expanded.contains("'D','E','F','G','H','I','J'"));
+        let glc = format_legal_print_sql("glc");
+        assert!(glc.contains("2011"));
+        assert!(glc.contains(GLC_BAN_SQL));
+        assert!(glc.contains(RULE_BOX_SQL));
+
+        let conn = test_db_conn();
+        for mode in ["standard", "expanded", "glc", "unlimited", "prerelease"] {
+            let sql = format!(
+                "SELECT COUNT(*) FROM cards c WHERE {}",
+                format_deck_where(mode)
+            );
+            conn.query_row(&sql, [], |row| row.get::<_, i64>(0))
+                .unwrap_or_else(|e| panic!("invalid {} legality SQL: {}", mode, e));
+        }
+        assert_eq!(element_english_name("Дракон"), Some("dragon"));
+        assert_eq!(element_english_name("Безбарвний"), Some("colorless"));
+        assert_eq!(element_basic_energy_name("Дракон"), None);
+        assert_eq!(element_basic_energy_name("Фея"), Some("fairy"));
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
