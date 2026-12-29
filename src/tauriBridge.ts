@@ -334,11 +334,6 @@ function functionalCardSignature(c: any): string | null {
   return JSON.stringify([name, supertype, rules, ...values]);
 }
 
-function sameFunctionalCardText(a: any, b: any): boolean {
-  const sigA = functionalCardSignature(a);
-  return sigA !== null && sigA === functionalCardSignature(b);
-}
-
 function cardSetName(c: any): string {
   return normalizedCardName(c?.set_name_en || c?.set_name_ua || c?.set_id);
 }
