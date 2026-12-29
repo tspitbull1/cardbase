@@ -408,8 +408,13 @@ function isGlcBannedCard(c: any): boolean {
   return false;
 }
 
+function isTournamentIllegalCard(c: any): boolean {
+  const rules = String(c?.rules_fixed || c?.rules_summary || "").toLowerCase();
+  return /cannot be used in official tournaments|may not be used in official tournaments|not legal for official tournament play/.test(rules);
+}
+
 function isGlcPoolPrint(c: any): boolean {
-  return getCardYear(c) >= 2011 && !isGlcBannedCard(c) && !isRuleBoxCard(c);
+  return getCardYear(c) >= 2011 && !isGlcBannedCard(c) && !isRuleBoxCard(c) && !isTournamentIllegalCard(c);
 }
 
 type FormatLegalityIndex = { legal: Set<string>; banned: Set<string> };
