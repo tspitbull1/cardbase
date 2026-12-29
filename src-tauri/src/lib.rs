@@ -332,6 +332,7 @@ fn configure_db_once(db_path: &Path) {
         // Expression indexes keep exact-name reprint/ban checks from degenerating into full scans.
         let _ = conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_cards_normalized_name ON cards(LOWER(TRIM(name_en))); \
+             CREATE INDEX IF NOT EXISTS idx_cards_normalized_name_coalesced ON cards(LOWER(TRIM(COALESCE(name_en, '')))); \
              CREATE INDEX IF NOT EXISTS idx_cards_regulation_mark ON cards(regulation_mark); \
              CREATE INDEX IF NOT EXISTS idx_cards_release_date ON cards(release_date); \
              CREATE INDEX IF NOT EXISTS idx_cards_set_card_number ON cards(set_name_en, card_number);"
@@ -2758,6 +2759,15 @@ mod tests {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("resources")
             .join("guppylm_cards.db");
+        static INIT_REPRINT_INDEX: std::sync::Once = std::sync::Once::new();
+        INIT_REPRINT_INDEX.call_once(|| {
+            let conn = Connection::open(&path).expect("test database should open for index setup");
+            conn.busy_timeout(Duration::from_secs(30)).unwrap();
+            conn.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_cards_normalized_name_coalesced
+                 ON cards(LOWER(TRIM(COALESCE(name_en, ''))));"
+            ).expect("reprint lookup index should be created");
+        });
         open_db_at(&path).expect("unpacked resources/guppylm_cards.db should exist for tests")
     }
 
