@@ -2413,6 +2413,29 @@ mod tests {
     }
 
     #[test]
+    fn test_standard_catalog_has_no_unbacked_rotated_legalities() {
+        let conn = test_db_conn();
+        let legal_print = format_legal_print_sql("standard");
+        let reprint = reprint_equivalent_sql(&legal_print);
+        let sql = format!(
+            "SELECT COUNT(*) FROM cards c \
+             WHERE TRIM(COALESCE(c.regulation_mark, '')) <> '' \
+               AND UPPER(TRIM(COALESCE(c.regulation_mark, ''))) NOT IN ('H','I','J','NONE','NULL') \
+               AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"standard\\": true%' \
+                    OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"standard\\": \\"legal\\"%') \
+               AND NOT ({})",
+            reprint
+        );
+        let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(
+            stale_count,
+            0,
+            "catalog contains {} rotated regulation-mark prints still marked Standard legal without an identical current reprint",
+            stale_count
+        );
+    }
+
+    #[test]
     fn test_unicode_search_case_insensitive() {
         let conn = test_db_conn();
         for q in ["пікачу", "Пікачу", "ПІКАЧУ"] {
