@@ -1074,7 +1074,7 @@ fn format_legal_print_sql(mode: &str) -> String {
     match mode {
         "standard" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')) )".to_string(),
         "expanded" => format!(
-            "(((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\\\"expanded\\\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\\\"expanded\\\": \\\"legal\\\"%'))) AND NOT ({}))",
+            "(((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND NOT ({}))",
             EXPANDED_BAN_SQL
         ),
         "glc" => format!("(CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
@@ -1099,6 +1099,23 @@ fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
     )
 }
 
+fn banned_equivalent_sql(ban_sql: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM cards bp WHERE LOWER(TRIM(COALESCE(bp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
+         AND LOWER(TRIM(COALESCE(bp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
+         AND COALESCE(bp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
+         AND COALESCE(bp.attacks_json, '') = COALESCE(c.attacks_json, '') \
+         AND COALESCE(bp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
+         AND COALESCE(bp.hp, '') = COALESCE(c.hp, '') \
+         AND COALESCE(bp.types, '') = COALESCE(c.types, '') \
+         AND COALESCE(bp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
+         AND COALESCE(bp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
+         AND COALESCE(bp.resistances_str, '') = COALESCE(c.resistances_str, '') \
+         AND ({ban_sql}))"
+    )
+}
+
 fn format_deck_where(mode: &str) -> String {
     let legal_print = format_legal_print_sql(mode);
     if mode == "unlimited" || mode == "prerelease" {
@@ -1110,9 +1127,11 @@ fn format_deck_where(mode: &str) -> String {
     }
     let reprint = reprint_equivalent_sql(&legal_print);
     if mode == "glc" {
-        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, RULE_BOX_SQL)
+        let banned_equivalent = banned_equivalent_sql(GLC_BAN_SQL);
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, banned_equivalent, RULE_BOX_SQL)
     } else if mode == "expanded" {
-        format!("(({}) OR ({})) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL)
+        let banned_equivalent = banned_equivalent_sql(EXPANDED_BAN_SQL);
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent)
     } else {
         format!("(({}) OR ({}))", legal_print, reprint)
     }
