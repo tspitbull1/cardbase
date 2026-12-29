@@ -934,7 +934,7 @@ export function buildWebDeck(
         const stage = String(c.stage || "").trim().toLowerCase();
         const parent = normalizedCardName(c.evolves_from || "");
         const isRestored = stage.includes("restored") || stage.includes("відновлен");
-        const isEvolution = /stage 1|stage 2|стадія 1|стадія 2|vmax|vstar|mega/.test(stage) || isRestored;
+        const isEvolution = /stage 1|stage 2|стадія 1|стадія 2|vmax|vstar|mega|break/.test(stage) || isRestored;
         if (isEvolution && !parent) continue;
         if (parent && !selectedPokemonNames.has(parent)) {
           if (!isRestored || (!requiredTrainerNames.has(parent) && requiredTrainerNames.size >= itemNeed)) continue;
@@ -947,12 +947,16 @@ export function buildWebDeck(
         }
       }
 
+      const isVUnion = String(c.stage || "").toLowerCase().includes("v-union") || normName.includes("v-union");
+      const isLegend = String(c.stage || "").toLowerCase().includes("legend") || normName.endsWith(" legend")
+        || String(c.card_subtype_en || "").toLowerCase().includes("legend");
+      if (category === "pokemon" && (isVUnion || isLegend)) continue; // Do not generate incomplete multi-card packages.
+
       const flags = isOnePerDeckFlags(c);
       if (flags.isRadiant && radiantUsed) continue;
       if (flags.isAceSpec && aceSpecUsed) continue;
       if (flags.isPrism && prismUsed.has(normName)) continue;
 
-      const isVUnion = String(c.stage || "").toLowerCase().includes("v-union") || normName.includes("v-union");
       const copyNameKey = deckCopyNameKey(normName);
       const group = deckCopyGroup(normName);
       const chosenGroupName = groupNameChoices.get(group);
