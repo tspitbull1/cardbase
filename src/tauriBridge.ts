@@ -331,8 +331,10 @@ function functionalCardSignature(c: any): string | null {
   const name = normalizedCardName(c?.name_en);
   const supertype = normalizedCardName(c?.supertype);
   if (!name || !supertype) return null;
-  const rules = (String(c?.rules_fixed || "").trim() || String(c?.rules_summary || "").trim())
+  const rawRules = (String(c?.rules_fixed || "").trim() || String(c?.rules_summary || "").trim())
     .replace(/\s+/g, " ").toLowerCase();
+  // The official Tournament Handbook explicitly recognizes the two Copycat wordings as equivalent.
+  const rules = name === "copycat" ? "copycat:functionally-identical-effect" : rawRules;
   const fields = ["card_subtype_en", "attacks_json", "ancient_trait_json", "hp", "types",
     "retreat_cost", "weaknesses_str", "resistances_str"];
   const values = fields.map((field) => String(c?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase());
