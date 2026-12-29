@@ -410,7 +410,7 @@ function isGlcBannedCard(c: any): boolean {
 
 function isTournamentIllegalCard(c: any): boolean {
   const rules = `${String(c?.rules_fixed || "")} ${String(c?.rules_summary || "")}`.toLowerCase();
-  return /cannot be used in official tournaments|may not be used in official tournaments|not legal for official tournament play/.test(rules);
+  return /cannot be used in official tournaments|may not be used in official tournaments|not legal for official tournament play|не можна використовувати в офіційних турнірах/.test(rules);
 }
 
 function isGlcPoolPrint(c: any): boolean {
