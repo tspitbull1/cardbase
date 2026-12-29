@@ -2833,9 +2833,17 @@ mod tests {
         let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
         assert_eq!(std_sum, 60);
         let mut standard_groups: HashMap<String, usize> = HashMap::new();
+        let mut standard_group_names: HashMap<String, String> = HashMap::new();
         for e in std_deck.entries.iter().filter(|e| e.category != "energy") {
             assert!(e.count <= 4, "Standard copy limit exceeded for {}", e.name_en);
-            *standard_groups.entry(deck_copy_group(&e.name_en)).or_default() += e.count;
+            let group = deck_copy_group(&e.name_en);
+            let name_key = deck_copy_name_key(&e.name_en);
+            if let Some(chosen) = standard_group_names.get(&group) {
+                assert_eq!(chosen, &name_key, "Standard deck mixed mutually exclusive errata names in {}", group);
+            } else {
+                standard_group_names.insert(group.clone(), name_key);
+            }
+            *standard_groups.entry(group).or_default() += e.count;
         }
         for (group, count) in standard_groups {
             assert!(count <= 4, "Standard errata/name group {} has {} copies", group, count);
@@ -2881,9 +2889,17 @@ mod tests {
         .unwrap();
         assert_eq!(glc_deck.total_cards, 60);
         let mut glc_groups: HashMap<String, usize> = HashMap::new();
+        let mut glc_group_names: HashMap<String, String> = HashMap::new();
         for e in glc_deck.entries.iter().filter(|e| e.category != "energy") {
             assert_eq!(e.count, 1, "GLC must be singleton for {}", e.name_en);
-            *glc_groups.entry(deck_copy_group(&e.name_en)).or_default() += e.count;
+            let group = deck_copy_group(&e.name_en);
+            let name_key = deck_copy_name_key(&e.name_en);
+            if let Some(chosen) = glc_group_names.get(&group) {
+                assert_eq!(chosen, &name_key, "GLC deck mixed mutually exclusive errata names in {}", group);
+            } else {
+                glc_group_names.insert(group.clone(), name_key);
+            }
+            *glc_groups.entry(group).or_default() += e.count;
             let (set_name, number, release_date, primary, types) = conn.query_row(
                 "SELECT COALESCE(set_name_en, ''), COALESCE(card_number, ''), COALESCE(release_date, ''), COALESCE(primary_element, ''), COALESCE(types, '') FROM cards WHERE id = ?1",
                 [&e.card_id],
