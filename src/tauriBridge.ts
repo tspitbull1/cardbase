@@ -938,7 +938,7 @@ export function buildWebDeck(
         if (parent && !selectedPokemonNames.has(parent)) {
           if (!isRestored || (!requiredTrainerNames.has(parent) && requiredTrainerNames.size >= itemNeed)) continue;
           const fossilExists = commonPool.some((candidate) =>
-            isTrainerCard(candidate) && !isSupporterTrainer(candidate) &&
+            isTrainerCard(candidate) && !isSupporterTrainer(candidate) && !isStadiumTrainer(candidate) &&
             normalizedCardName(candidate.name_en || candidate.name_uk || candidate.name_ua || "") === parent
           );
           if (!fossilExists) continue;
