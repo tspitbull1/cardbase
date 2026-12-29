@@ -2587,7 +2587,7 @@ mod tests {
         let reprint = reprint_equivalent_sql(&format_legal_print_sql("expanded"));
         let sql = format!(
             "SELECT COUNT(*) FROM cards c \
-             WHERE CAST(SUBSTR(COALESCE(c.release_date, ''), 1, 4) AS INTEGER) BETWEEN 1900 AND 2010 \
+             WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010 \
                AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": true%' \
                     OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": \\"legal\\"%') \
                AND NOT ({})",
