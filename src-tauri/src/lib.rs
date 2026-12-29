@@ -2765,8 +2765,9 @@ mod tests {
             conn.busy_timeout(Duration::from_secs(30)).unwrap();
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS idx_cards_normalized_name_coalesced
-                 ON cards(LOWER(TRIM(COALESCE(name_en, ''))));"
-            ).expect("reprint lookup index should be created");
+                 ON cards(LOWER(TRIM(COALESCE(name_en, ''))));",
+            )
+            .expect("reprint lookup index should be created");
         });
         open_db_at(&path).expect("unpacked resources/guppylm_cards.db should exist for tests")
     }
