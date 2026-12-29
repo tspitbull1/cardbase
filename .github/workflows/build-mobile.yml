@@ -141,6 +141,7 @@ jobs:
           cp app/build/outputs/bundle/release/app-release.aab "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.aab"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
+          "$BUILD_TOOLS/zipalign" -c -P 16 -v 4 "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk"
           BADGING=$("$BUILD_TOOLS/aapt2" dump badging "${RUNNER_TEMP}/GuppyCard-Native-Android-v0.1.0.apk")
           echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:|application-debuggable" || true
           TARGET_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/.*targetSdkVersion:'\\([0-9][0-9]*\\)'.*/\\1/p")
@@ -276,6 +277,7 @@ jobs:
             --key-pass "pass:$KEY_PASS" \
             --out "$SIGNED" "$ALIGNED"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$SIGNED"
+          "$BUILD_TOOLS/zipalign" -c -P 16 -v 4 "$SIGNED"
 
           if [ -n "$RAW_AAB" ]; then
             cp "$RAW_AAB" "$SIGNED_AAB"
@@ -559,6 +561,7 @@ jobs:
             --key-pass "pass:guppy-emu-pass" \
             --out "$SIGNED" "$ALIGNED"
           "$BUILD_TOOLS/apksigner" verify "$SIGNED"
+          "$BUILD_TOOLS/zipalign" -c -P 16 -v 4 "$SIGNED"
           ls -lh "$SIGNED"
 
       - name: Enable KVM for Android emulator
