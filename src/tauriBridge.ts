@@ -311,6 +311,13 @@ function normalizedCardName(value: unknown): string {
     .replace(/é/g, "e").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function deckCopyNameKey(name: unknown): string {
+  const normalized = normalizedCardName(name);
+  if (normalized.startsWith("professor's research")) return "professor's research";
+  if (normalized.startsWith("boss's orders")) return "boss's orders";
+  return normalized;
+}
+
 function deckCopyGroup(name: unknown): string {
   const normalized = normalizedCardName(name);
   if (normalized.startsWith("professor's research") || normalized === "professor sycamore" || normalized === "professor juniper") return "errata:professor-research";
@@ -897,6 +904,7 @@ export function buildWebDeck(
   const entries: DeckEntry[] = [];
   const nameCounts = new Map<string, number>();
   const groupCounts = new Map<string, number>();
+  const groupNameChoices = new Map<string, string>();
   const selectedPokemonNames = new Set<string>();
   let aceSpecUsed = false;
   let radiantUsed = false;
@@ -932,8 +940,11 @@ export function buildWebDeck(
       if (flags.isPrism && prismUsed.has(normName)) continue;
 
       const isVUnion = String(c.stage || "").toLowerCase().includes("v-union") || normName.includes("v-union");
-      const countKey = isVUnion ? "vunion-part:" + String(c.id) : normName;
+      const copyNameKey = deckCopyNameKey(normName);
       const group = deckCopyGroup(normName);
+      const chosenGroupName = groupNameChoices.get(group);
+      if (chosenGroupName && chosenGroupName !== copyNameKey) continue;
+      const countKey = isVUnion ? "vunion-part:" + String(c.id) : copyNameKey;
       const groupCount = groupCounts.get(group) || 0;
       const curCnt = nameCounts.get(countKey) || 0;
       const isSingleLimit = flags.isRadiant || flags.isAceSpec || flags.isPrism;
@@ -948,6 +959,7 @@ export function buildWebDeck(
       if (flags.isPrism) prismUsed.add(normName);
       nameCounts.set(countKey, curCnt + take);
       groupCounts.set(group, groupCount + take);
+      if (!groupNameChoices.has(group)) groupNameChoices.set(group, copyNameKey);
 
       if (category === "pokemon") {
         selectedPokemonNames.add(normName);
