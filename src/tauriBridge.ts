@@ -490,7 +490,6 @@ function isRuleBoxCard(c: any): boolean {
     stage.includes("lv.x") ||
     stage.includes("break") ||
     stage.includes("v-union") ||
-    stage.includes("legend")
   ) {
     return true;
   }
