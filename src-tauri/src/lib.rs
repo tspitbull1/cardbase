@@ -2251,14 +2251,17 @@ mod commands {
         let ready = is_valid_db_file(&db_path);
         let bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
         let card_count = if ready {
-            let _lifecycle = db_read_guard().ok();
-            open_db_at(&db_path)
-                .ok()
-                .and_then(|c| {
-                    c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0))
-                        .ok()
-                })
-                .unwrap_or(0)
+            if let Ok(_lifecycle) = db_read_guard() {
+                open_db_at(&db_path)
+                    .ok()
+                    .and_then(|c| {
+                        c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0))
+                            .ok()
+                    })
+                    .unwrap_or(0)
+            } else {
+                0
+            }
         } else {
             0
         };
