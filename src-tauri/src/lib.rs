@@ -1488,6 +1488,7 @@ fn generate_deck_in_conn(
     let sup_need = target_trainer / 3;
     let item_need = target_trainer - sup_need;
     let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
+    let fossil_item_where = format!("({}) AND NOT ({})", item_where, STADIUM_SQL);
     let mut ace_spec_used = false;
     let mut radiant_used = false;
     let mut prism_used = HashSet::new();
@@ -1530,7 +1531,7 @@ fn generate_deck_in_conn(
                         }
                         let fossil_sql = format!(
                             "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(TRIM(COALESCE(c.name_en, ''))) = ? AND ({}) AND ({}))",
-                            item_where, common_where
+                            fossil_item_where, common_where
                         );
                         let mut fossil_params = vec![SqlValue::Text(parent.clone())];
                         fossil_params.extend(year_params.clone());
