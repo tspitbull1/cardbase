@@ -314,13 +314,15 @@ function normalizedCardName(value: unknown): string {
 function deckCopyNameKey(name: unknown): string {
   const normalized = normalizedCardName(name);
   if (normalized.startsWith("professor's research")) return "professor's research";
+  if (normalized.startsWith("professor sycamore")) return "professor sycamore";
+  if (normalized.startsWith("professor juniper")) return "professor juniper";
   if (normalized.startsWith("boss's orders")) return "boss's orders";
   return normalized;
 }
 
 function deckCopyGroup(name: unknown): string {
   const normalized = normalizedCardName(name);
-  if (normalized.startsWith("professor's research") || normalized === "professor sycamore" || normalized === "professor juniper") return "errata:professor-research";
+  if (normalized.startsWith("professor's research") || normalized.startsWith("professor sycamore") || normalized.startsWith("professor juniper")) return "errata:professor-research";
   if (normalized.startsWith("boss's orders") || normalized === "lysandre") return "errata:gust-effect";
   return "name:" + normalized;
 }
