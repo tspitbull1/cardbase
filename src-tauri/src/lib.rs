@@ -1531,7 +1531,7 @@ fn generate_deck_in_conn(
                             continue;
                         }
                         let fossil_sql = format!(
-                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(TRIM(COALESCE(c.name_en, ''))) = ? AND ({}) AND ({}))",
+                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(REPLACE(TRIM(COALESCE(c.name_en, '')), 'é', 'e')) = ? AND ({}) AND ({}))",
                             fossil_item_where, common_where
                         );
                         let mut fossil_params = vec![SqlValue::Text(parent.clone())];
@@ -2973,7 +2973,7 @@ mod tests {
                 }
                 let parent_key = normalized_card_name(&parent);
                 let parent_supertype: String = conn.query_row(
-                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(TRIM(name_en)) = ?1 LIMIT 1), '')",
+                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(REPLACE(TRIM(name_en), 'é', 'e')) = ?1 LIMIT 1), '')",
                     [&parent_key],
                     |row| row.get(0),
                 ).unwrap();
