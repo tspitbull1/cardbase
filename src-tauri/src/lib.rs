@@ -1365,7 +1365,7 @@ fn generate_deck_in_conn(
         );
     }
 
-    // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ
+    // 2. Trainers: only candidates inside the selected format and year range.
     let copies_trainer = if is_glc { 1 } else { 2 };
     let sup_need = target_trainer / 3;
     let item_need = target_trainer - sup_need;
@@ -1378,81 +1378,68 @@ fn generate_deck_in_conn(
     let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
 
     let mut tr_added = add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, &sup_where, &[], 100),
+        fetch_candidates(&common_where, &year_params, &sup_where, &[], 180)?,
         sup_need,
         "trainer",
         copies_trainer,
     );
     tr_added += add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, &item_where, &[], 140),
+        fetch_candidates(&common_where, &year_params, &item_where, &[], 240)?,
         item_need,
         "trainer",
         copies_trainer,
     );
     if tr_added < target_trainer {
         tr_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, any_trainer_where, &[], 140),
-            target_trainer - tr_added,
-            "trainer",
-            copies_trainer,
-        );
-    }
-    if tr_added < target_trainer {
-        tr_added += add_cards_from_pool(
-            fetch_candidates(&format_where, &[], any_trainer_where, &[], 140),
-            target_trainer - tr_added,
-            "trainer",
-            copies_trainer,
-        );
-    }
-    if tr_added < target_trainer {
-        let safe_fb_where = if forbid_rule_box {
-            format!("NOT {}", RULE_BOX_SQL)
-        } else {
-            "1=1".to_string()
-        };
-        tr_added += add_cards_from_pool(
-            fetch_candidates(&safe_fb_where, &[], any_trainer_where, &[], 140),
+            fetch_candidates(&common_where, &year_params, any_trainer_where, &[], 320)?,
             target_trainer - tr_added,
             "trainer",
             copies_trainer,
         );
     }
 
-    // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (тільки справжні базові Енергії, без Double Colorless!)
+    // 3. Basic Energy: Basic Energy is unlimited, but the selected printing must obey
+    // the same format/year pool. Dragon and Colorless decks may use any Basic Energy type.
     let current_sum = poke_added + tr_added;
-    let energy_need = if target_total > current_sum {
-        target_total - current_sum
-    } else {
-        target_energy.min(target_total.saturating_sub(current_sum))
-    };
-
-    let elem_en = match chosen_elem.as_str() {
-        "Вогонь" => "fire",
-        "Вода" => "water",
-        "Трава" => "grass",
-        "Електрика" => "lightning",
-        "Психіка" => "psychic",
-        "Бій" => "fighting",
-        "Темрява" => "darkness",
-        "Метал" => "metal",
-        "Фея" => "fairy",
-        _ => "fire",
-    };
-
+    let energy_need = target_total.saturating_sub(current_sum);
     let mut en_added = 0;
     if energy_need > 0 {
-        let exact_sql = "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
-            FROM cards \
-            WHERE supertype IN ('Енергія', 'Energy') \
-              AND (LOWER(TRIM(name_en)) = ?1 OR LOWER(TRIM(name_en)) = ?2) \
-            ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
-            LIMIT 1";
-        let p_basic = format!("basic {} energy", elem_en);
-        let p_plain = format!("{} energy", elem_en);
+        let all_basic_names = [
+            "basic fire energy", "fire energy",
+            "basic water energy", "water energy",
+            "basic grass energy", "grass energy",
+            "basic lightning energy", "lightning energy",
+            "basic psychic energy", "psychic energy",
+            "basic fighting energy", "fighting energy",
+            "basic darkness energy", "darkness energy",
+            "basic metal energy", "metal energy",
+            "basic fairy energy", "fairy energy",
+        ];
+        let mut energy_names: Vec<String> = if let Some(elem) = element_english_name(&chosen_elem) {
+            vec![format!("basic {} energy", elem), format!("{} energy", elem)]
+        } else {
+            all_basic_names.iter().map(|s| s.to_string()).collect()
+        };
 
-        let energy_row = conn
-            .query_row(exact_sql, [&p_basic, &p_plain], |r| {
+        let query_energy = |names: &[String]| -> Result<Option<(String, String, String, String)>, String> {
+            if names.is_empty() {
+                return Ok(None);
+            }
+            let placeholders = vec!["?"; names.len()].join(", ");
+            let sql = format!(
+                "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
+                 COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, '') \
+                 FROM cards c \
+                 WHERE c.supertype IN ('Енергія', 'Energy') \
+                   AND LOWER(TRIM(COALESCE(c.name_en, ''))) IN ({}) \
+                   AND ({}) \
+                 ORDER BY CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
+                 LIMIT 1",
+                placeholders, common_where
+            );
+            let mut params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
+            params.extend_from_slice(&year_params);
+            conn.query_row(&sql, params_from_iter(params), |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -1460,20 +1447,22 @@ fn generate_deck_in_conn(
                     r.get::<_, String>(3)?,
                 ))
             })
-            .ok()
-            .or_else(|| {
-                conn.query_row(
-                    "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
-                     FROM cards \
-                     WHERE supertype IN ('Енергія', 'Energy') \
-                       AND LOWER(TRIM(name_en)) IN ('basic fire energy', 'basic water energy', 'basic grass energy', 'basic lightning energy', 'basic psychic energy', 'basic fighting energy', 'basic darkness energy', 'basic metal energy', 'fire energy', 'water energy', 'grass energy', 'lightning energy') \
-                     ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
-                     LIMIT 1",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .ok()
-            });
+            .map(Some)
+            .or_else(|e| {
+                if e == rusqlite::Error::QueryReturnedNoRows {
+                    Ok(None)
+                } else {
+                    Err(e)
+                }
+            })
+            .map_err(|e| format!("Помилка добору базової енергії: {}", e))
+        };
+
+        let mut energy_row = query_energy(&energy_names)?;
+        if energy_row.is_none() && energy_names.len() != all_basic_names.len() {
+            energy_names = all_basic_names.iter().map(|s| s.to_string()).collect();
+            energy_row = query_energy(&energy_names)?;
+        }
 
         if let Some((eid, euk, een, eset)) = energy_row {
             entries.push(DeckEntry {
