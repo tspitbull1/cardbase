@@ -2378,6 +2378,15 @@ mod tests {
     }
 
     #[test]
+    fn test_errata_copy_groups_treat_alias_names_as_one_name() {
+        assert_eq!(deck_copy_group("Professor's Research"), deck_copy_group("Professor Sycamore"));
+        assert_eq!(deck_copy_group("Professor's Research"), deck_copy_group("Professor Juniper"));
+        assert_eq!(deck_copy_group("Boss's Orders"), deck_copy_group("Lysandre"));
+        assert_ne!(deck_copy_group("Professor's Research"), deck_copy_group("Boss's Orders"));
+        assert_ne!(deck_copy_group("Lysandre"), deck_copy_group("Lysandre's Trump Card"));
+    }
+
+    #[test]
     fn test_one_per_deck_special_card_limits() {
         // Gold Star / Shining cards do not have a blanket one-copy deck limit.
         assert_eq!(
