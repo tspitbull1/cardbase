@@ -3,7 +3,7 @@ mod pricing;
 
 use rusqlite::{Connection, Result, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -75,6 +75,22 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
     OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%')";
+
+const GLC_BAN_SQL: &str = "(\
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'chip-chip ice axe' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND (card_number = '165' OR card_number LIKE '165/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'dimension valley' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number = '93' OR card_number LIKE '93/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'double colorless energy' AND (LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' OR COALESCE(release_date, '') = '' OR release_date <= '2017-10-06')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND (card_number = '83' OR card_number LIKE '83/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'forest of giant plants' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND (card_number = '74' OR card_number LIKE '74/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'hiker' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%celestial storm%' AND (card_number = '133' OR card_number LIKE '133/%')) OR (LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv85%'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'kyogre' AND LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND (card_number = '21' OR card_number LIKE '21/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number IN ('99', '118') OR card_number LIKE '99/%' OR card_number LIKE '118/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'marshadow' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' AND (card_number = '45' OR card_number LIKE '45/%')) OR LOWER(COALESCE(card_number, '')) LIKE 'sm85%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'oranguru' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ultra prism%' AND (card_number = '114' OR card_number LIKE '114/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'pokemon research lab' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND (card_number = '205' OR card_number LIKE '205/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'raikou' AND LOWER(COALESCE(set_name_en, '')) LIKE '%vivid voltage%' AND (card_number = '50' OR card_number LIKE '50/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'twin energy' AND LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND (card_number IN ('174', '209') OR card_number LIKE '174/%' OR card_number LIKE '209/%'))\
+)";
 
 const SUPPORTER_SQL: &str = "(LOWER(COALESCE(card_subtype_en, '')) LIKE '%supporter%' \
     OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%підтримк%' \
@@ -933,6 +949,123 @@ fn search_cards_in_conn(
         }
     }
     Ok(results)
+}
+
+
+fn normalized_card_name(value: &str) -> String {
+    value
+        .trim()
+        .to_lowercase()
+        .replace(['’', '‘'], "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn deck_copy_group(name: &str) -> String {
+    match normalized_card_name(name).as_str() {
+        "professor's research" | "professor sycamore" | "professor juniper" => {
+            "errata:professor-research".to_string()
+        }
+        "boss's orders" | "lysandre" => "errata:gust-effect".to_string(),
+        other => format!("name:{}", other),
+    }
+}
+
+fn glc_banned_card(name: &str, set_name: &str, card_number: &str, release_date: &str) -> bool {
+    let name = normalized_card_name(name);
+    let set_name = normalized_card_name(set_name);
+    let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
+    let is_num = |n: &str| number == n || number.starts_with(&format!("{} ", n));
+    match name.as_str() {
+        "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
+        "dimension valley" => set_name.contains("phantom forces") && is_num("93"),
+        "double colorless energy" => {
+            set_name.contains("shining legends")
+                || release_date.trim().is_empty()
+                || release_date.trim() <= "2017-10-06"
+        }
+        "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
+        "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
+        "hiker" => {
+            (set_name.contains("celestial storm") && is_num("133"))
+                || (set_name.contains("hidden fates") && number == "sv85")
+        }
+        "kyogre" => set_name.contains("shining fates") && is_num("21"),
+        "lysandre's trump card" => {
+            set_name.contains("phantom forces") && (is_num("99") || is_num("118"))
+        }
+        "marshadow" => {
+            (set_name.contains("shining legends") && is_num("45")) || number == "sm85"
+        }
+        "oranguru" => set_name.contains("ultra prism") && is_num("114"),
+        "pokemon research lab" => set_name.contains("unified minds") && is_num("205"),
+        "raikou" => set_name.contains("vivid voltage") && is_num("50"),
+        "twin energy" => {
+            set_name.contains("rebel clash") && (is_num("174") || is_num("209"))
+        }
+        _ => false,
+    }
+}
+
+fn format_legal_print_sql(mode: &str) -> String {
+    match mode {
+        "standard" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')) )".to_string(),
+        "expanded" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')) )".to_string(),
+        "glc" => format!("(CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
+        _ => "1=1".to_string(),
+    }
+}
+
+fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM cards rp WHERE LOWER(TRIM(COALESCE(rp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
+         AND LOWER(TRIM(COALESCE(rp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
+         AND COALESCE(rp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND COALESCE(rp.rules_summary, '') = COALESCE(c.rules_summary, '') \
+         AND COALESCE(rp.rules_fixed, '') = COALESCE(c.rules_fixed, '') \
+         AND COALESCE(rp.attacks_json, '') = COALESCE(c.attacks_json, '') \
+         AND COALESCE(rp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
+         AND COALESCE(rp.hp, '') = COALESCE(c.hp, '') \
+         AND COALESCE(rp.types, '') = COALESCE(c.types, '') \
+         AND COALESCE(rp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
+         AND COALESCE(rp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
+         AND COALESCE(rp.resistances_str, '') = COALESCE(c.resistances_str, '') \
+         AND ({legal_print_sql}))"
+    )
+}
+
+fn format_deck_where(mode: &str) -> String {
+    let legal_print = format_legal_print_sql(mode);
+    if mode == "unlimited" || mode == "prerelease" {
+        return if mode == "prerelease" {
+            format!("NOT ({})", RULE_BOX_SQL)
+        } else {
+            "1=1".to_string()
+        };
+    }
+    let reprint = reprint_equivalent_sql(&legal_print);
+    if mode == "glc" {
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, RULE_BOX_SQL)
+    } else {
+        format!("(({}) OR ({}))", legal_print, reprint)
+    }
+}
+
+fn element_english_name(element: &str) -> Option<&'static str> {
+    match normalized_card_name(element).as_str() {
+        "вогонь" | "fire" => Some("fire"),
+        "вода" | "water" => Some("water"),
+        "трава" | "grass" => Some("grass"),
+        "електрика" | "lightning" | "electric" => Some("lightning"),
+        "психіка" | "psychic" => Some("psychic"),
+        "бій" | "fighting" => Some("fighting"),
+        "темрява" | "darkness" => Some("darkness"),
+        "метал" | "metal" => Some("metal"),
+        "фея" | "fairy" => Some("fairy"),
+        "дракон" | "dragon" | "безбарвний" | "colorless" => None,
+        _ => None,
+    }
 }
 
 fn one_per_deck_flags(name_en: &str, subtype: &str, rules_summary: &str) -> (bool, bool, bool) {
