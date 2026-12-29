@@ -20,6 +20,16 @@ on:
       - 'public/privacy.html'
       - 'public/iphone-install.html'
       - '.github/ISSUE_TEMPLATE/**'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -80,6 +90,10 @@ jobs:
           elif [ ! -f src-tauri/resources/guppylm_cards.db ]; then
             touch src-tauri/resources/guppylm_cards.db
           fi
+
+      - name: Check Rust formatting
+        if: matrix.platform == 'ubuntu-22.04'
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Run Rust unit tests
         if: matrix.platform == 'ubuntu-22.04'
