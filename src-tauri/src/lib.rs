@@ -2419,21 +2419,26 @@ mod tests {
         let conn = test_db_conn();
         let legal_print = format_legal_print_sql("standard");
         let reprint = reprint_equivalent_sql(&legal_print);
-        let sql = format!(
-            "SELECT COUNT(*) FROM cards c \
-             WHERE TRIM(COALESCE(c.regulation_mark, '')) <> '' \
-               AND UPPER(TRIM(COALESCE(c.regulation_mark, ''))) NOT IN ('H','I','J','NONE','NULL') \
-               AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"standard\\": true%' \
-                    OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"standard\\": \\"legal\\"%') \
-               AND NOT ({})",
+        let stale_where = format!(
+            "UPPER(TRIM(COALESCE(c.regulation_mark, ''))) NOT IN ('H','I','J','NONE','NULL') \
+             AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": true%' \
+                  OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": \"legal\"%') \
+             AND NOT ({})",
             reprint
         );
+        let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", stale_where);
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+        let stale_ids_sql = format!(
+            "SELECT GROUP_CONCAT(id, ',') FROM (SELECT c.id FROM cards c WHERE {} LIMIT 30)",
+            stale_where
+        );
+        let stale_ids: String = conn.query_row(&stale_ids_sql, [], |row| row.get(0)).unwrap_or_default();
         assert_eq!(
             stale_count,
             0,
-            "catalog contains {} rotated regulation-mark prints still marked Standard legal without an identical current reprint",
-            stale_count
+            "catalog contains {} unbacked Standard legality flags (first IDs: {})",
+            stale_count,
+            stale_ids
         );
     }
 
