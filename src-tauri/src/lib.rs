@@ -2511,16 +2511,16 @@ mod tests {
             r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "A different Flapple card effect.");
 
         let standard_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("standard"));
-        let standard_ids: HashSet<String> = conn.prepare(&standard_sql).unwrap()
-            .query_map([], |row| row.get(0)).unwrap()
+        let mut standard_stmt = conn.prepare(&standard_sql).unwrap();
+        let standard_ids: HashSet<String> = standard_stmt.query_map([], |row| row.get(0)).unwrap()
             .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
         assert!(standard_ids.contains("std_old"), "old Standard print should inherit current reprint legality");
         assert!(standard_ids.contains("std_current"));
         assert!(!standard_ids.contains("std_stale"), "rotated print without equivalent reprint must be illegal");
 
         let expanded_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("expanded"));
-        let expanded_ids: HashSet<String> = conn.prepare(&expanded_sql).unwrap()
-            .query_map([], |row| row.get(0)).unwrap()
+        let mut expanded_stmt = conn.prepare(&expanded_sql).unwrap();
+        let expanded_ids: HashSet<String> = expanded_stmt.query_map([], |row| row.get(0)).unwrap()
             .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
         assert!(expanded_ids.contains("exp_old"), "pre-BW print should inherit legality from identical BW+ reprint");
         assert!(expanded_ids.contains("exp_bw"));
