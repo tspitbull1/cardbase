@@ -2702,6 +2702,10 @@ mod tests {
             r#"{"expanded":"Legal"}"#, "Diamond & Pearl", "002/100", "Different old effect.");
         insert("exp_forest_banned", "Forest of Giant Plants", "", "2015-08-12", "2015",
             r#"{"expanded":"Legal"}"#, "Ancient Origins", "74/98", "Once during each player's turn.");
+        insert("exp_forest_reprint", "Forest of Giant Plants", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "Once during each player's turn.");
+        insert("exp_forest_other_effect", "Forest of Giant Plants", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "002/100", "A different card effect.");
         insert("exp_flapple_other", "Flapple", "D", "2020-08-01", "2020",
             r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "A different Flapple card effect.");
 
@@ -2721,6 +2725,8 @@ mod tests {
         assert!(expanded_ids.contains("exp_bw"));
         assert!(!expanded_ids.contains("exp_stale"), "pre-BW card without BW+ reprint must be illegal");
         assert!(!expanded_ids.contains("exp_forest_banned"), "specific Expanded banned printing must be excluded");
+        assert!(!expanded_ids.contains("exp_forest_reprint"), "functionally identical reprint of a banned card must also be excluded");
+        assert!(expanded_ids.contains("exp_forest_other_effect"), "same name with a different effect must not be banned by name alone");
         assert!(expanded_ids.contains("exp_flapple_other"), "different Flapple printing must not be banned by name alone");
     }
 
