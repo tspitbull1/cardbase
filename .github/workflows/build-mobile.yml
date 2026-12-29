@@ -472,8 +472,12 @@ jobs:
             "${RUNNER_TEMP}/SHA256SUMS-ios.txt" --clobber
 
   android-emulator-test:
-    name: Emulator QA — Android 14 (API 34 KVM) Native + Tauri
+    name: Emulator QA — Android API ${{ matrix.api-level }} (KVM) Native + Tauri
     needs: [changes, android-native]
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
     if: needs.changes.outputs.android == 'true' && needs.android-native.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -668,7 +672,7 @@ jobs:
       - name: Boot Android 14 (API 34) emulator and test both APKs
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -680,6 +684,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Emulator-QA-Screenshots-And-Logs
+          name: Emulator-QA-API-${{ matrix.api-level }}-Screenshots-And-Logs
           path: emu-results/
 
