@@ -707,7 +707,8 @@ function matchesFilter(c: any, filter: any, favs: Set<string>, allCards: any[] =
     };
     const ok = filter.legalities.some((l: string) => {
       const key = map[l];
-      if (key === "standard" || key === "expanded") return isFormatLegal(c, key, allCards);
+      if (key === "standard" || key === "expanded" || key === "glc") return isFormatLegal(c, key, allCards);
+      if (key === "gym leader challenge") return isFormatLegal(c, "glc", allCards);
       if (key === "unlimited") return true;
       return false;
     });
