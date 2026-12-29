@@ -814,12 +814,17 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         &mut clauses,
         &mut params,
     );
-    add_in_clause(
-        "COALESCE(primary_element, '')",
-        &filter.elements,
-        &mut clauses,
-        &mut params,
-    );
+    if !filter.elements.is_empty() {
+        let mut element_clauses = Vec::new();
+        for element in &filter.elements {
+            element_clauses.push("(COALESCE(c.primary_element, '') = ? OR LOWER(COALESCE(c.types, '')) LIKE ?)");
+            params.push(SqlValue::Text(element.clone()));
+            let type_name = element_english_name(element)
+                .unwrap_or_else(|| normalized_card_name(element));
+            params.push(SqlValue::Text(format!("%{}%", type_name.to_lowercase())));
+        }
+        clauses.push(format!("({})", element_clauses.join(" OR ")));
+    }
     add_in_clause(
         "COALESCE(rarity_name, '')",
         &filter.rarities,
