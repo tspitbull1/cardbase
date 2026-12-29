@@ -921,7 +921,7 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
             };
             if let Some(k) = key {
                 v_clauses.push(format!(
-                    "COALESCE(variants_json, '') LIKE '%\"{}\": true%'",
+                    "COALESCE(variants_json, '') LIKE '%\"{}\":true%'",
                     k
                 ));
             }
@@ -946,7 +946,7 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 }
                 "Unlimited (Без обмежень)" => {
                     l_clauses.push(
-                        "(LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": false%' AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"unlimited\": \"banned\"%')"
+                        "(LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) NOT LIKE '%\"unlimited\": false%' AND LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) NOT LIKE '%\"unlimited\":\"banned\"%')"
                             .to_string(),
                     );
                 }
@@ -1314,11 +1314,11 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
 fn format_legal_print_sql(mode: &str) -> String {
     match mode {
         "standard" => format!(
-            "(( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' ) AND NOT ({}))",
+            "(( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) LIKE '%\"standard\":true%' OR LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) LIKE '%\"standard\":\"legal\"%'))) AND LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) NOT LIKE '%\"standard\":\"banned\"%' ) AND NOT ({}))",
             TOURNAMENT_ILLEGAL_SQL
         ),
         "expanded" => format!(
-            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}) AND NOT ({})))",
+            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) LIKE '%\"expanded\":true%' OR LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) LIKE '%\"expanded\":\"legal\"%'))) AND LOWER(REPLACE(COALESCE(legalities_json, ''), ' ', '')) NOT LIKE '%\"expanded\":\"banned\"%' AND NOT ({}) AND NOT ({})))",
             EXPANDED_BAN_SQL, TOURNAMENT_ILLEGAL_SQL
         ),
         "glc" => format!(
@@ -3077,8 +3077,8 @@ mod tests {
             r#"((UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('A','B','C','D','E','F','G')) OR
                (UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('','NONE','NULL') AND
                 CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) < 2024))
-              AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%"standard": true%'
-                   OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%"standard": "legal"%')
+              AND (LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"standard":true%'
+                   OR LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"standard":"legal"%')
               AND NOT ({}) AND NOT ({})"#,
             reprint, TOURNAMENT_ILLEGAL_SQL
         );
@@ -3105,8 +3105,8 @@ mod tests {
         let sql = format!(
             r#"SELECT COUNT(*) FROM cards c
                WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010
-                 AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%"expanded": true%'
-                      OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%"expanded": "legal"%')
+                 AND (LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"expanded":true%'
+                      OR LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"expanded":"legal"%')
                  AND NOT ({}) AND NOT ({})"#,
             reprint, TOURNAMENT_ILLEGAL_SQL
         );
@@ -3571,7 +3571,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE cards (
-                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT, card_subtype_ua TEXT,
                 rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
                 hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
                 regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
