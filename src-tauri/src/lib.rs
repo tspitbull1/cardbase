@@ -1749,22 +1749,18 @@ mod commands {
     ) -> Result<PokemonCard, String> {
         state.with_conn(|conn| {
             let excl = exclude_ids.unwrap_or_default();
-            if !excl.is_empty() {
-                let placeholders = vec!["?"; excl.len()].join(", ");
-                let sql = format!(
-                    "SELECT {} FROM cards c WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                    CARD_SELECT_COLS, placeholders
-                );
-                let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
-                if let Ok(card) = query_card_by_sql(conn, &sql, params) {
-                    return Ok(card);
-                }
+            if excl.is_empty() {
+                let sql = format!("SELECT {} FROM cards c ORDER BY RANDOM() LIMIT 1", CARD_SELECT_COLS);
+                return query_card_by_sql(conn, &sql, Vec::new());
             }
+            let placeholders = vec!["?"; excl.len()].join(", ");
             let sql = format!(
-                "SELECT {} FROM cards ORDER BY RANDOM() LIMIT 1",
-                CARD_SELECT_COLS
+                "SELECT {} FROM cards c WHERE c.id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                CARD_SELECT_COLS, placeholders
             );
-            query_card_by_sql(conn, &sql, Vec::new())
+            let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
+            query_card_by_sql(conn, &sql, params)
+                .map_err(|e| format!("Не залишилося карток після застосування виключень: {}", e))
         })
     }
 
