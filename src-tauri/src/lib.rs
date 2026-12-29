@@ -1183,6 +1183,7 @@ fn generate_deck_in_conn(
         subtype: String,
         stage: String,
         element: String,
+        types: String,
         set_info: String,
         rules_summary: String,
     }
@@ -1192,35 +1193,40 @@ fn generate_deck_in_conn(
                             extra_where: &str,
                             extra_params: &[SqlValue],
                             limit: usize|
-     -> Vec<RawCandidate> {
+     -> Result<Vec<RawCandidate>, String> {
         let sql = format!(
-            "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, ''), COALESCE(rules_summary, '') FROM cards WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
+            "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
+             COALESCE(c.card_subtype_ua, c.card_subtype_en, ''), COALESCE(c.stage, ''), \
+             COALESCE(c.primary_element, ''), COALESCE(c.types, ''), \
+             COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, ''), \
+             COALESCE(c.rules_summary, '') \
+             FROM cards c WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
             base_where, extra_where, order_prefix, limit
         );
         let mut all_params = Vec::with_capacity(base_params.len() + extra_params.len());
         all_params.extend_from_slice(base_params);
         all_params.extend_from_slice(extra_params);
 
+        let mut stmt = conn.prepare(&sql).map_err(|e| format!("Помилка SQL генератора: {}", e))?;
+        let rows = stmt.query_map(params_from_iter(all_params), |r| {
+            Ok(RawCandidate {
+                id: r.get(0)?,
+                name_uk: r.get(1)?,
+                name_en: r.get(2)?,
+                subtype: r.get(3)?,
+                stage: r.get(4)?,
+                element: r.get(5)?,
+                types: r.get(6)?,
+                set_info: r.get(7)?,
+                rules_summary: r.get(8)?,
+            })
+        }).map_err(|e| format!("Помилка читання кандидатів генератора: {}", e))?;
+
         let mut list = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(&sql) {
-            if let Ok(rows) = stmt.query_map(params_from_iter(all_params), |r| {
-                Ok(RawCandidate {
-                    id: r.get(0)?,
-                    name_uk: r.get(1)?,
-                    name_en: r.get(2)?,
-                    subtype: r.get(3)?,
-                    stage: r.get(4)?,
-                    element: r.get(5)?,
-                    set_info: r.get(6)?,
-                    rules_summary: r.get(7)?,
-                })
-            }) {
-                for item in rows.flatten() {
-                    list.push(item);
-                }
-            }
+        for item in rows {
+            list.push(item.map_err(|e| format!("Помилка рядка картки: {}", e))?);
         }
-        list
+        Ok(list)
     };
 
     let mut entries: Vec<DeckEntry> = Vec::new();
