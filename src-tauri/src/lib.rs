@@ -1350,8 +1350,13 @@ fn generate_deck_in_conn(
                 if cat == "pokemon" {
                     let parent = normalized_card_name(&c.evolves_from);
                     let stage = c.stage.to_lowercase();
-                    let is_evolution = matches!(stage.as_str(), "стадія 1" | "стадія 2" | "vmax" | "vstar" | "мега-еволюція (mega)");
-                    if (is_evolution && parent.is_empty()) || (!parent.is_empty() && !selected_pokemon_names.contains(&parent)) {
+                    let is_evolution = stage.contains("стадія 1") || stage.contains("стадія 2")
+                        || stage.contains("stage 1") || stage.contains("stage 2")
+                        || stage.contains("vmax") || stage.contains("vstar") || stage.contains("mega");
+                    let is_restored = stage.contains("відновлен") || stage.contains("restored");
+                    if (is_evolution && parent.is_empty())
+                        || (!parent.is_empty() && !selected_pokemon_names.contains(&parent) && !is_restored)
+                    {
                         continue;
                     }
                 }
@@ -1366,11 +1371,13 @@ fn generate_deck_in_conn(
                     continue;
                 }
 
+                let is_v_union = c.stage.to_lowercase().contains("v-union") || norm_name.contains("v-union");
+                let count_key = if is_v_union { format!("vunion-part:{}", c.id) } else { norm_name.clone() };
                 let group = deck_copy_group(&norm_name);
                 let group_count = *group_counts.get(&group).unwrap_or(&0);
-                let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
+                let cur_cnt = *name_counts.get(&count_key).unwrap_or(&0);
                 let is_single = is_rad || is_ace || is_prism;
-                let max_for_card = if is_single { 1 } else { max_copies_default };
+                let max_for_card = if is_single || is_v_union { 1 } else { max_copies_default };
                 let max_for_group = if is_glc { 1 } else { max_copies_default };
                 if cur_cnt >= max_for_card || group_count >= max_for_group {
                     continue;
@@ -1389,7 +1396,7 @@ fn generate_deck_in_conn(
                 if is_prism {
                     prism_used.insert(norm_name.clone());
                 }
-                name_counts.insert(norm_name.clone(), cur_cnt + take);
+                name_counts.insert(count_key, cur_cnt + take);
                 group_counts.insert(group, group_count + take);
                 if cat == "pokemon" {
                     selected_pokemon_names.insert(norm_name);
