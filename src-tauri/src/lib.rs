@@ -3234,6 +3234,32 @@ mod tests {
             "127/168",
             "Shuffle your hand into your deck. Then, draw cards until you have the same number of cards in your hand as your opponent has in theirs.",
         );
+        insert(
+            "rainbow_old",
+            "Rainbow Energy",
+            "",
+            "2004-11-01",
+            "2004",
+            r#"{"expanded":"Legal"}"#,
+            "Team Rocket",
+            "017/109",
+            "This card does 10 damage to the Pokémon it is attached to.",
+        );
+        insert(
+            "rainbow_current",
+            "Rainbow Energy",
+            "",
+            "2018-08-03",
+            "2018",
+            r#"{"expanded":"Legal"}"#,
+            "Celestial Storm",
+            "151/168",
+            "Put 1 damage counter on the Pokémon this card is attached to.",
+        );
+        conn.execute(
+            "UPDATE cards SET supertype = 'Energy', card_subtype_en = 'Special Energy' WHERE id IN ('rainbow_old', 'rainbow_current')",
+            [],
+        ).unwrap();
 
         insert(
             "exp_old",
@@ -3397,6 +3423,11 @@ mod tests {
             "officially recognized functionally identical Copycat wording must inherit Expanded legality"
         );
         assert!(expanded_ids.contains("copycat_current"));
+        assert!(
+            !expanded_ids.contains("rainbow_old"),
+            "Rainbow Energy wording with a changed effect must not inherit legality"
+        );
+        assert!(expanded_ids.contains("rainbow_current"));
         assert!(
             !expanded_ids.contains("exp_stale"),
             "pre-BW card without BW+ reprint must be illegal"
