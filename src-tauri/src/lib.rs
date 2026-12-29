@@ -380,8 +380,13 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
             let stamp = database_fingerprint(bdb);
 
             if validate_sqlite_db(&user_db).is_err() {
+                let favs = if is_valid_db_file(&user_db) {
+                    read_existing_favorites(&user_db)
+                } else {
+                    Vec::new()
+                };
                 if fs::create_dir_all(&user_data_dir).is_ok()
-                    && install_database_copy(bdb, &user_db, &[]).is_ok()
+                    && install_database_copy(bdb, &user_db, &favs).is_ok()
                 {
                     let _ = fs::write(&stamp_file, &stamp);
                     return user_db;
