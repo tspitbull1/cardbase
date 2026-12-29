@@ -1,17 +1,31 @@
 mod offline_cache;
 mod pricing;
 
-use rusqlite::{params_from_iter, types::Value as SqlValue, Connection, Result};
+use rusqlite::{Connection, Result, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 use tauri::Manager;
 
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
+static DB_LIFECYCLE_LOCK: OnceLock<RwLock<()>> = OnceLock::new();
 static DEFAULT_BACK_DATA_URL: OnceLock<String> = OnceLock::new();
+
+fn db_lifecycle_lock() -> &'static RwLock<()> {
+    DB_LIFECYCLE_LOCK.get_or_init(|| RwLock::new(()))
+}
+
+pub(crate) fn db_read_guard() -> Result<RwLockReadGuard<'static, ()>, String> {
+    db_lifecycle_lock().read().map_err(|e| format!("DB lifecycle read lock poisoned: {}", e))
+}
+
+fn db_write_guard() -> Result<RwLockWriteGuard<'static, ()>, String> {
+    db_lifecycle_lock().write().map_err(|e| format!("DB lifecycle write lock poisoned: {}", e))
+}
 
 pub struct DbState(pub Mutex<Option<Connection>>);
 
@@ -24,6 +38,7 @@ impl DbState {
         &self,
         f: impl FnOnce(&Connection) -> Result<T, String>,
     ) -> Result<T, String> {
+        let _lifecycle = db_read_guard()?;
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(open_db()?);
@@ -33,6 +48,9 @@ impl DbState {
 
     pub fn reset(&self) {
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(conn) = guard.as_ref() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
         *guard = None;
     }
 }
@@ -67,14 +85,68 @@ const RULE_BOX_SQL: &str = "(LOWER(COALESCE(name_en, '')) LIKE '% ex' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%prism star%' \
     OR COALESCE(name_en, '') LIKE '%◇%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '%v-union%' \
-    OR LOWER(COALESCE(name_en, '')) LIKE '%lv.x%' \
     OR LOWER(COALESCE(name_en, '')) LIKE '% break' \
     OR LOWER(COALESCE(card_subtype_ua, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team') \
-    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'lv.x', 'break', 'v-union', 'legend', 'ace spec', 'prism star') \
-    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'Легенда (LEGEND)', 'Підвищення рівня (LV.X)', 'BREAK-еволюція') \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%ace spec%' \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%prism star%' \
-    OR LOWER(COALESCE(rules_summary, '')) LIKE '%radiant%')";
+    OR LOWER(COALESCE(card_subtype_en, '')) IN ('ex', 'gx', 'v', 'vmax', 'vstar', 'mega', 'tag team', 'break', 'v-union', 'ace spec', 'prism star') \
+    OR stage IN ('VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'V-UNION', 'BREAK-еволюція') \
+    OR LOWER(COALESCE(stage, '')) IN ('mega evolution', 'v-union', 'break-evolution')\
+)";
+
+const EXPANDED_BAN_SQL: &str = "(\
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, '') , 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('99','118')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'archeops' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%noble victories%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '67') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%dark explorers%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '110'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'forest of giant plants' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '74') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'ghetsis' AND LOWER(COALESCE(set_name_en, '')) LIKE '%plasma freeze%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('101','115')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'hex maniac' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('75','75a')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'puzzle of time' AND LOWER(COALESCE(set_name_en, '')) LIKE '%breakpoint%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '109') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'delinquent' AND LOWER(COALESCE(set_name_en, '')) LIKE '%breakpoint%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('98','98a','98b')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'maxie''s hidden ball trick' AND LOWER(COALESCE(set_name_en, '')) LIKE '%primal clash%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('133','158')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'unown' AND LOWER(COALESCE(set_name_en, '')) LIKE '%lost thunder%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('90','91')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'jessie & james' AND LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('58','68')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'chip-chip ice axe' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '165') OR \
+    (LOWER(REPLACE(TRIM(COALESCE(name_en, '')), 'é', 'e')) = 'flabebe' AND LOWER(COALESCE(set_name_en, '')) LIKE '%forbidden light%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '83') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'island challenge amulet' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('194','265')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'lt. surge''s strategy' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '178') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '60'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'marshadow' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '45') OR LOWER(COALESCE(card_number, '')) LIKE 'sm85%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'mismagius' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '78') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'red card' AND ((LOWER(TRIM(COALESCE(set_name_en, ''))) = 'xy' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '124') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%generations%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '71'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'reset stamp' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('206','206a','253')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'milotic' AND LOWER(COALESCE(set_name_en, '')) LIKE '%flashfire%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '23') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'oranguru' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ultra prism%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '114') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'sableye' AND LOWER(COALESCE(set_name_en, '')) LIKE '%dark explorers%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '62') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'shaymin-ex' AND LOWER(COALESCE(set_name_en, '')) LIKE '%roaring skies%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('77','77a','106')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'scoop up net' AND LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('165','207')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '83') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'flapple' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) = '22') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv013%') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%astral radiance%' AND LOWER(COALESCE(card_number, '')) LIKE 'tg02%') OR (LOWER(COALESCE(set_name_en, '')) LIKE '%promo%' AND LOWER(COALESCE(card_number, '')) LIKE 'swsh022%'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'medicham v' AND LOWER(COALESCE(set_name_en, '')) LIKE '%evolving skies%' AND LOWER(LTRIM(SUBSTR(COALESCE(card_number, ''), 1, INSTR(COALESCE(card_number, '') || '/', '/') - 1), '0')) IN ('83','185','186'))\
+)";
+
+const TOURNAMENT_ILLEGAL_SQL: &str = "(\
+    LOWER(COALESCE(rules_summary, '')) LIKE '%cannot be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%cannot be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%may not be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%may not be used in official tournaments%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%not legal for official tournament play%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%not legal for official tournament play%' OR \
+    LOWER(COALESCE(rules_summary, '')) LIKE '%не можна використовувати в офіційних турнірах%' OR \
+    LOWER(COALESCE(rules_fixed, '')) LIKE '%не можна використовувати в офіційних турнірах%'\
+)";
+
+const GLC_BAN_SQL: &str = "(\
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'chip-chip ice axe' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unbroken bonds%' AND (card_number = '165' OR card_number LIKE '165/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'dimension valley' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number = '93' OR card_number LIKE '93/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'double colorless energy') OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'duskull' AND LOWER(COALESCE(set_name_en, '')) LIKE '%cosmic eclipse%' AND (card_number = '83' OR card_number LIKE '83/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'forest of giant plants' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ancient origins%' AND (card_number = '74' OR card_number LIKE '74/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'hiker' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%celestial storm%' AND (card_number = '133' OR card_number LIKE '133/%')) OR (LOWER(COALESCE(set_name_en, '')) LIKE '%hidden fates%' AND LOWER(COALESCE(card_number, '')) LIKE 'sv85%'))) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'kyogre' AND LOWER(COALESCE(set_name_en, '')) LIKE '%shining fates%' AND CAST(card_number AS INTEGER) = 21) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'lysandre''s trump card' AND LOWER(COALESCE(set_name_en, '')) LIKE '%phantom forces%' AND (card_number IN ('99', '118') OR card_number LIKE '99/%' OR card_number LIKE '118/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'marshadow' AND ((LOWER(COALESCE(set_name_en, '')) LIKE '%shining legends%' AND (card_number = '45' OR card_number LIKE '45/%')) OR LOWER(COALESCE(card_number, '')) LIKE 'sm85%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'oranguru' AND LOWER(COALESCE(set_name_en, '')) LIKE '%ultra prism%' AND (card_number = '114' OR card_number LIKE '114/%')) OR \
+    (LOWER(REPLACE(TRIM(COALESCE(name_en, '')), 'é', 'e')) = 'pokemon research lab' AND LOWER(COALESCE(set_name_en, '')) LIKE '%unified minds%' AND (card_number = '205' OR card_number LIKE '205/%')) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'raikou' AND LOWER(COALESCE(set_name_en, '')) LIKE '%vivid voltage%' AND CAST(card_number AS INTEGER) = 50) OR \
+    (LOWER(TRIM(COALESCE(name_en, ''))) = 'twin energy' AND LOWER(COALESCE(set_name_en, '')) LIKE '%rebel clash%' AND (card_number IN ('174', '209') OR card_number LIKE '174/%' OR card_number LIKE '209/%'))\
+)";
 
 const SUPPORTER_SQL: &str = "(LOWER(COALESCE(card_subtype_en, '')) LIKE '%supporter%' \
     OR LOWER(COALESCE(card_subtype_ua, '')) LIKE '%підтримк%' \
@@ -139,18 +211,26 @@ fn find_bundled_db(resource_dir: Option<&Path>) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn read_existing_favorites(db_path: &Path) -> Vec<String> {
+fn read_existing_favorites_unlocked(db_path: &Path) -> Vec<String> {
     let Ok(conn) = Connection::open(db_path) else {
         return Vec::new();
     };
     let _ = conn.busy_timeout(Duration::from_secs(5));
-    let Ok(mut stmt) = conn.prepare("SELECT id FROM cards WHERE COALESCE(is_favorite, 0) = 1") else {
+    let Ok(mut stmt) = conn.prepare("SELECT id FROM cards WHERE COALESCE(is_favorite, 0) = 1")
+    else {
         return Vec::new();
     };
     let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
         return Vec::new();
     };
     rows.flatten().collect()
+}
+
+fn read_existing_favorites(db_path: &Path) -> Vec<String> {
+    let Ok(_lifecycle) = db_read_guard() else {
+        return Vec::new();
+    };
+    read_existing_favorites_unlocked(db_path)
 }
 
 fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
@@ -173,10 +253,36 @@ fn restore_favorites(db_path: &Path, fav_ids: &[String]) {
 }
 
 fn is_valid_db_file(path: &Path) -> bool {
-    path.is_file()
-        && fs::metadata(path)
-            .map(|m| m.len() > 4096)
-            .unwrap_or(false)
+    path.is_file() && fs::metadata(path).map(|m| m.len() > 4096).unwrap_or(false)
+}
+
+fn validate_sqlite_db(path: &Path) -> Result<(), String> {
+    if !is_valid_db_file(path) {
+        return Err("Завантажена база даних порожня або замала".to_string());
+    }
+    let conn = Connection::open(path).map_err(|e| format!("Не вдалося відкрити тимчасову БД: {}", e))?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let integrity: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|e| format!("SQLite quick_check failed: {}", e))?;
+    if integrity.to_lowercase() != "ok" {
+        return Err(format!("SQLite integrity check returned: {}", integrity));
+    }
+    let _: i64 = conn.query_row("SELECT COUNT(*) FROM cards", [], |row| row.get(0))
+        .map_err(|e| format!("У базі немає коректної таблиці cards: {}", e))?;
+    let mut stmt = conn.prepare("PRAGMA table_info(cards)").map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?;
+    let columns: HashSet<String> = rows.collect::<Result<HashSet<_>>>().map_err(|e| e.to_string())?;
+    for required in [
+        "id", "name_en", "name_uk", "supertype", "card_subtype_en", "regulation_mark", "legalities_json",
+        "release_date", "release_year", "types", "primary_element", "evolves_from", "stage",
+        "card_number", "set_name_en", "rules_fixed", "rules_summary", "attacks_json",
+        "ancient_trait_json", "hp", "retreat_cost", "weaknesses_str", "resistances_str",
+    ] {
+        if !columns.contains(required) {
+            return Err(format!("У завантаженій БД відсутня обов'язкова колонка: {}", required));
+        }
+    }
+    Ok(())
 }
 
 fn configure_db_once(db_path: &Path) {
@@ -187,7 +293,76 @@ fn configure_db_once(db_path: &Path) {
         let _ = conn.busy_timeout(Duration::from_secs(5));
         let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
         ensure_favorite_column(&conn);
+        // Expression indexes keep exact-name reprint/ban checks from degenerating into full scans.
+        let _ = conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_cards_normalized_name ON cards(LOWER(TRIM(name_en))); \
+             CREATE INDEX IF NOT EXISTS idx_cards_regulation_mark ON cards(regulation_mark); \
+             CREATE INDEX IF NOT EXISTS idx_cards_release_date ON cards(release_date); \
+             CREATE INDEX IF NOT EXISTS idx_cards_set_card_number ON cards(set_name_en, card_number);"
+        );
     }
+}
+
+fn checkpoint_db_file(path: &Path) {
+    if !path.exists() {
+        return;
+    }
+    if let Ok(conn) = Connection::open(path) {
+        let _ = conn.busy_timeout(Duration::from_secs(5));
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+}
+
+fn install_database_copy(source: &Path, destination: &Path, fav_ids: &[String]) -> Result<(), String> {
+    let tmp_path = destination.with_extension("db.tmp");
+    let backup_path = destination.with_extension("db.bak");
+    let _ = fs::remove_file(&tmp_path);
+    let _ = fs::remove_file(&backup_path);
+    fs::copy(source, &tmp_path).map_err(|e| format!("Не вдалося скопіювати каталог: {}", e))?;
+    validate_sqlite_db(&tmp_path)?;
+
+    let _lifecycle = db_write_guard()?;
+    checkpoint_db_file(destination);
+    let _ = fs::remove_file(destination.with_extension("db-wal"));
+    let _ = fs::remove_file(destination.with_extension("db-shm"));
+    let had_existing = destination.exists();
+    if had_existing {
+        fs::rename(destination, &backup_path)
+            .map_err(|e| format!("Не вдалося зберегти попередню БД: {}", e))?;
+    }
+    if let Err(err) = fs::rename(&tmp_path, destination) {
+        if had_existing {
+            let _ = fs::rename(&backup_path, destination);
+        }
+        return Err(format!("Не вдалося встановити нову БД: {}", err));
+    }
+    if let Err(err) = validate_sqlite_db(destination) {
+        let _ = fs::remove_file(destination);
+        if had_existing {
+            let _ = fs::rename(&backup_path, destination);
+        }
+        return Err(format!("Встановлена БД не пройшла перевірку: {}", err));
+    }
+    configure_db_once(destination);
+    restore_favorites(destination, fav_ids);
+    let _ = fs::remove_file(&backup_path);
+    Ok(())
+}
+
+fn database_fingerprint(path: &Path) -> String {
+    use std::io::Read;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Ok(mut file) = fs::File::open(path) {
+        let mut buffer = [0u8; 65536];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => hasher.write(&buffer[..n]),
+                Err(_) => break,
+            }
+        }
+    }
+    format!("{}-{:016x}", env!("CARGO_PKG_VERSION"), hasher.finish())
 }
 
 fn init_db_path(app: &tauri::App) -> PathBuf {
@@ -198,7 +373,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
     let resolved = (|| {
         if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
             let p = PathBuf::from(env_path.trim());
-            if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
+            if !p.as_os_str().is_empty() && validate_sqlite_db(&p).is_ok() {
                 return p;
             }
         }
@@ -213,12 +388,17 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
         let bundled_db = find_bundled_db(res_dir.as_deref());
 
         if let Some(ref bdb) = bundled_db {
-            let stamp = fs::metadata(bdb)
-                .map(|m| format!("{}-{}", m.len(), env!("CARGO_PKG_VERSION")))
-                .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+            let stamp = database_fingerprint(bdb);
 
-            if !is_valid_db_file(&user_db) {
-                if fs::create_dir_all(&user_data_dir).is_ok() && fs::copy(bdb, &user_db).is_ok() {
+            if validate_sqlite_db(&user_db).is_err() {
+                let favs = if is_valid_db_file(&user_db) {
+                    read_existing_favorites(&user_db)
+                } else {
+                    Vec::new()
+                };
+                if fs::create_dir_all(&user_data_dir).is_ok()
+                    && install_database_copy(bdb, &user_db, &favs).is_ok()
+                {
                     let _ = fs::write(&stamp_file, &stamp);
                     return user_db;
                 }
@@ -228,8 +408,7 @@ fn init_db_path(app: &tauri::App) -> PathBuf {
             let cur_stamp = fs::read_to_string(&stamp_file).unwrap_or_default();
             if cur_stamp.trim() != stamp {
                 let favs = read_existing_favorites(&user_db);
-                if fs::copy(bdb, &user_db).is_ok() {
-                    restore_favorites(&user_db, &favs);
+                if install_database_copy(bdb, &user_db, &favs).is_ok() {
                     let _ = fs::write(&stamp_file, &stamp);
                 }
             }
@@ -250,12 +429,12 @@ fn get_db_path() -> PathBuf {
     }
     if let Ok(env_path) = std::env::var("GUPPY_DB_PATH") {
         let p = PathBuf::from(env_path.trim());
-        if !p.as_os_str().is_empty() && is_valid_db_file(&p) {
+        if !p.as_os_str().is_empty() && validate_sqlite_db(&p).is_ok() {
             return p;
         }
     }
     let user_db = fallback_user_data_dir().join("guppylm_cards.db");
-    if is_valid_db_file(&user_db) {
+    if validate_sqlite_db(&user_db).is_ok() {
         return user_db;
     }
     find_bundled_db(None).unwrap_or(user_db)
@@ -409,7 +588,10 @@ fn default_back_data_url() -> String {
     DEFAULT_BACK_DATA_URL
         .get_or_init(|| {
             const DEFAULT_BACK_BYTES: &[u8] = include_bytes!("../assets/backs/card_back.webp");
-            format!("data:image/webp;base64,{}", base64_encode(DEFAULT_BACK_BYTES))
+            format!(
+                "data:image/webp;base64,{}",
+                base64_encode(DEFAULT_BACK_BYTES)
+            )
         })
         .clone()
 }
@@ -417,7 +599,10 @@ fn default_back_data_url() -> String {
 fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
     if let Some(r) = raw_val {
         let clean = r.trim();
-        if clean.starts_with("data:image") || clean.starts_with("http://") || clean.starts_with("https://") {
+        if clean.starts_with("data:image")
+            || clean.starts_with("http://")
+            || clean.starts_with("https://")
+        {
             return Some(clean.to_string());
         }
     }
@@ -452,7 +637,11 @@ fn resolve_card_image(card_id: &str, raw_val: Option<&str>) -> Option<String> {
                 return Some(default_back_data_url());
             }
             if offline_cache::direct_tcgdex_set(set_code).is_some() {
-                if let Some(first) = offline_cache::build_tcgdex_image_candidates(set_code, clean_num).into_iter().next() {
+                if let Some(first) =
+                    offline_cache::build_tcgdex_image_candidates(set_code, clean_num)
+                        .into_iter()
+                        .next()
+                {
                     return Some(first);
                 }
             }
@@ -636,12 +825,17 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         &mut clauses,
         &mut params,
     );
-    add_in_clause(
-        "COALESCE(primary_element, '')",
-        &filter.elements,
-        &mut clauses,
-        &mut params,
-    );
+    if !filter.elements.is_empty() {
+        let mut element_clauses = Vec::new();
+        for element in &filter.elements {
+            element_clauses.push("(COALESCE(c.primary_element, '') = ? OR LOWER(COALESCE(c.types, '')) LIKE ?)");
+            params.push(SqlValue::Text(element.clone()));
+            let type_name = element_english_name(element)
+                .unwrap_or_else(|| normalized_card_name(element));
+            params.push(SqlValue::Text(format!("%{}%", type_name.to_lowercase())));
+        }
+        clauses.push(format!("({})", element_clauses.join(" OR ")));
+    }
     add_in_clause(
         "COALESCE(rarity_name, '')",
         &filter.rarities,
@@ -679,7 +873,10 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                 _ => None,
             };
             if let Some(k) = key {
-                v_clauses.push(format!("COALESCE(variants_json, '') LIKE '%\"{}\": true%'", k));
+                v_clauses.push(format!(
+                    "COALESCE(variants_json, '') LIKE '%\"{}\": true%'",
+                    k
+                ));
             }
         }
         if !v_clauses.is_empty() {
@@ -692,16 +889,13 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
         for l in &filter.legalities {
             match l.as_str() {
                 "Standard (Стандарт)" => {
-                    l_clauses.push(
-                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
-                            .to_string(),
-                    );
+                    l_clauses.push(format!("({})", format_deck_where("standard")));
                 }
                 "Expanded (Розширений)" => {
-                    l_clauses.push(
-                        "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
-                            .to_string(),
-                    );
+                    l_clauses.push(format!("({})", format_deck_where("expanded")));
+                }
+                "GLC" | "Gym Leader Challenge" | "GLC (Gym Leader Challenge)" => {
+                    l_clauses.push(format!("({})", format_deck_where("glc")));
                 }
                 "Unlimited (Без обмежень)" => {
                     l_clauses.push(
@@ -777,7 +971,8 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
                         SUPPORTER_SQL
                     ));
                 }
-                "Тренери: Предмети та Інструменти (без ліміту)" => {
+                "Тренери: Предмети та Інструменти (без ліміту)" =>
+                {
                     r_clauses.push(format!(
                         "(supertype IN ('Тренер', 'Trainer') AND NOT {} AND NOT {})",
                         SUPPORTER_SQL, STADIUM_SQL
@@ -853,7 +1048,7 @@ fn search_cards_in_conn(
     let sql = if q_lower.is_empty() {
         format!(
             "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
-             FROM cards
+             FROM cards c
              WHERE ({})
              ORDER BY {}
              LIMIT 60",
@@ -862,7 +1057,7 @@ fn search_cards_in_conn(
     } else {
         format!(
             "SELECT id, name_en, COALESCE(name_uk, name_en) as title_ua, card_number, COALESCE(is_favorite, 0)
-             FROM cards
+             FROM cards c
              WHERE ({})
              ORDER BY {}",
             filter_where, final_order
@@ -923,11 +1118,230 @@ fn search_cards_in_conn(
     Ok(results)
 }
 
+
+fn normalized_card_name(value: &str) -> String {
+    value
+        .trim()
+        .to_lowercase()
+        .replace('’', "'")
+        .replace('‘', "'")
+        .replace('é', "e")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn deck_copy_name_key(name: &str) -> String {
+    let normalized = normalized_card_name(name);
+    if normalized.starts_with("professor's research") {
+        return "professor's research".to_string();
+    }
+    if normalized.starts_with("boss's orders") {
+        return "boss's orders".to_string();
+    }
+    normalized
+}
+
+fn deck_copy_group(name: &str) -> String {
+    match normalized_card_name(name).as_str() {
+        "professor's research" | "professor sycamore" | "professor juniper" => {
+            "errata:professor-research".to_string()
+        }
+        "boss's orders" | "lysandre" => "errata:gust-effect".to_string(),
+        other => format!("name:{}", other),
+    }
+}
+
+
+fn expanded_banned_card(name: &str, set_name: &str, card_number: &str) -> bool {
+    let name = normalized_card_name(name);
+    let set_name = normalized_card_name(set_name);
+    let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
+    let number = number.trim_start_matches('0').to_string();
+    let is_num = |n: &str| number == n;
+    match name.as_str() {
+        "lysandre's trump card" => set_name.contains("phantom forces") && (is_num("99") || is_num("118")),
+        "archeops" => (set_name.contains("noble victories") && is_num("67")) || (set_name.contains("dark explorers") && is_num("110")),
+        "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
+        "ghetsis" => set_name.contains("plasma freeze") && (is_num("101") || is_num("115")),
+        "hex maniac" => set_name.contains("ancient origins") && (is_num("75") || is_num("75a")),
+        "puzzle of time" => set_name.contains("breakpoint") && is_num("109"),
+        "delinquent" => set_name.contains("breakpoint") && (is_num("98") || is_num("98a") || is_num("98b")),
+        "maxie's hidden ball trick" => set_name.contains("primal clash") && (is_num("133") || is_num("158")),
+        "unown" => set_name.contains("lost thunder") && (is_num("90") || is_num("91")),
+        "jessie & james" => set_name.contains("hidden fates") && (is_num("58") || is_num("68")),
+        "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
+        "flabebe" => set_name.contains("forbidden light") && is_num("83"),
+        "island challenge amulet" => set_name.contains("cosmic eclipse") && (is_num("194") || is_num("265")),
+        "lt. surge's strategy" => (set_name.contains("unbroken bonds") && is_num("178")) || (set_name.contains("hidden fates") && is_num("60")),
+        "marshadow" => (set_name.contains("shining legends") && is_num("45")) || number == "sm85",
+        "mismagius" => set_name.contains("unbroken bonds") && is_num("78"),
+        "red card" => ((set_name == "xy" || set_name.contains("xy")) && is_num("124")) || (set_name.contains("generations") && is_num("71")),
+        "reset stamp" => set_name.contains("unified minds") && (is_num("206") || is_num("206a") || is_num("253")),
+        "milotic" => set_name.contains("flashfire") && is_num("23"),
+        "oranguru" => set_name.contains("ultra prism") && is_num("114"),
+        "sableye" => set_name.contains("dark explorers") && is_num("62"),
+        "shaymin-ex" => set_name.contains("roaring skies") && (is_num("77") || is_num("77a") || is_num("106")),
+        "scoop up net" => set_name.contains("rebel clash") && (is_num("165") || is_num("207")),
+        "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
+        "flapple" => (set_name.contains("rebel clash") && is_num("22"))
+            || (set_name.contains("shining fates") && number == "sv013")
+            || (set_name.contains("astral radiance") && number == "tg02")
+            || (set_name.contains("promo") && number == "swsh022"),
+        "medicham v" => set_name.contains("evolving skies") && (is_num("83") || is_num("185") || is_num("186")),
+        _ => false,
+    }
+}
+
+fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date: &str) -> bool {
+    let name = normalized_card_name(name);
+    let set_name = normalized_card_name(set_name);
+    let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
+    let is_num = |n: &str| number.trim_start_matches('0') == n;
+    match name.as_str() {
+        "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
+        "dimension valley" => set_name.contains("phantom forces") && is_num("93"),
+        "double colorless energy" => true
+        "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
+        "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
+        "hiker" => {
+            (set_name.contains("celestial storm") && is_num("133"))
+                || (set_name.contains("hidden fates") && number == "sv85")
+        }
+        "kyogre" => set_name.contains("shining fates") && is_num("21"),
+        "lysandre's trump card" => {
+            set_name.contains("phantom forces") && (is_num("99") || is_num("118"))
+        }
+        "marshadow" => {
+            (set_name.contains("shining legends") && is_num("45")) || number == "sm85"
+        }
+        "oranguru" => set_name.contains("ultra prism") && is_num("114"),
+        "pokemon research lab" => set_name.contains("unified minds") && is_num("205"),
+        "raikou" => set_name.contains("vivid voltage") && is_num("50"),
+        "twin energy" => {
+            set_name.contains("rebel clash") && (is_num("174") || is_num("209"))
+        }
+        _ => false,
+    }
+}
+
+fn format_legal_print_sql(mode: &str) -> String {
+    match mode {
+        "standard" => format!(
+            "(( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' ) AND NOT ({})",
+            TOURNAMENT_ILLEGAL_SQL
+        ),
+        "expanded" => format!(
+            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}) AND NOT ({}))",
+            EXPANDED_BAN_SQL,
+            TOURNAMENT_ILLEGAL_SQL
+        ),
+        "glc" => format!("(CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, RULE_BOX_SQL),
+        _ => "1=1".to_string(),
+    }
+}
+
+fn reprint_equivalent_sql(legal_print_sql: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM cards rp WHERE LOWER(TRIM(COALESCE(rp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
+         AND LOWER(TRIM(COALESCE(rp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
+         AND COALESCE(rp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
+         AND COALESCE(rp.attacks_json, '') = COALESCE(c.attacks_json, '') \
+         AND COALESCE(rp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
+         AND COALESCE(rp.hp, '') = COALESCE(c.hp, '') \
+         AND COALESCE(rp.types, '') = COALESCE(c.types, '') \
+         AND COALESCE(rp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
+         AND COALESCE(rp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
+         AND COALESCE(rp.resistances_str, '') = COALESCE(c.resistances_str, '') \
+         AND (NULLIF(TRIM(COALESCE(NULLIF(TRIM(rp.rules_fixed), ''), rp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(rp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(rp.supertype, '')) IN ('енергія', 'energy')) \
+         AND ({legal_print_sql}))"
+    )
+}
+
+fn banned_equivalent_sql(ban_sql: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM cards bp WHERE LOWER(TRIM(COALESCE(bp.name_en, ''))) = LOWER(TRIM(COALESCE(c.name_en, ''))) \
+         AND LOWER(TRIM(COALESCE(bp.supertype, ''))) = LOWER(TRIM(COALESCE(c.supertype, ''))) \
+         AND COALESCE(bp.card_subtype_en, '') = COALESCE(c.card_subtype_en, '') \
+         AND COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '') = COALESCE(NULLIF(TRIM(c.rules_fixed), ''), c.rules_summary, '') \
+         AND COALESCE(bp.attacks_json, '') = COALESCE(c.attacks_json, '') \
+         AND COALESCE(bp.ancient_trait_json, '') = COALESCE(c.ancient_trait_json, '') \
+         AND COALESCE(bp.hp, '') = COALESCE(c.hp, '') \
+         AND COALESCE(bp.types, '') = COALESCE(c.types, '') \
+         AND COALESCE(bp.retreat_cost, '') = COALESCE(c.retreat_cost, '') \
+         AND COALESCE(bp.weaknesses_str, '') = COALESCE(c.weaknesses_str, '') \
+         AND COALESCE(bp.resistances_str, '') = COALESCE(c.resistances_str, '') \
+         AND (NULLIF(TRIM(COALESCE(NULLIF(TRIM(bp.rules_fixed), ''), bp.rules_summary, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(bp.attacks_json, '')), '') IS NOT NULL OR LOWER(COALESCE(bp.supertype, '')) IN ('енергія', 'energy')) \
+         AND ({ban_sql}))"
+    )
+}
+
+fn format_deck_where(mode: &str) -> String {
+    let legal_print = format_legal_print_sql(mode);
+    if mode == "unlimited" || mode == "prerelease" {
+        return if mode == "prerelease" {
+            format!("NOT ({})", RULE_BOX_SQL)
+        } else {
+            "1=1".to_string()
+        };
+    }
+    let reprint = reprint_equivalent_sql(&legal_print);
+    if mode == "glc" {
+        let combined_ban_sql = format!("({}) OR ({})", GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL);
+        let banned_equivalent = banned_equivalent_sql(&combined_ban_sql);
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, TOURNAMENT_ILLEGAL_SQL, banned_equivalent, RULE_BOX_SQL)
+    } else if mode == "expanded" {
+        let banned_equivalent = banned_equivalent_sql(EXPANDED_BAN_SQL);
+        format!("(({}) OR ({})) AND NOT ({}) AND NOT ({}) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL, banned_equivalent, TOURNAMENT_ILLEGAL_SQL)
+    } else {
+        format!("(({}) OR ({})) AND NOT ({})", legal_print, reprint, TOURNAMENT_ILLEGAL_SQL)
+    }
+}
+
+fn element_english_name(element: &str) -> Option<&'static str> {
+    match normalized_card_name(element).as_str() {
+        "вогонь" | "fire" => Some("fire"),
+        "вода" | "water" => Some("water"),
+        "трава" | "grass" => Some("grass"),
+        "електрика" | "lightning" | "electric" => Some("lightning"),
+        "психіка" | "psychic" => Some("psychic"),
+        "бій" | "fighting" => Some("fighting"),
+        "темрява" | "darkness" => Some("darkness"),
+        "метал" | "metal" => Some("metal"),
+        "фея" | "fairy" => Some("fairy"),
+        "дракон" | "dragon" => Some("dragon"),
+        "безбарвний" | "colorless" => Some("colorless"),
+        _ => None,
+    }
+}
+
+fn element_basic_energy_name(element: &str) -> Option<&'static str> {
+    match normalized_card_name(element).as_str() {
+        "дракон" | "dragon" | "безбарвний" | "colorless" => None,
+        _ => element_english_name(element),
+    }
+}
+
+fn one_per_deck_flags(name_en: &str, subtype: &str, _rules_summary: &str) -> (bool, bool, bool) {
+    let low_n = normalized_card_name(name_en);
+    let low_s = normalized_card_name(subtype);
+    let is_radiant = low_n.starts_with("radiant ");
+    let is_ace_spec = low_s.contains("ace spec") || low_n.contains("ace spec");
+    let is_prism_star = low_s.contains("prism")
+        || low_n.contains("prism star")
+        || low_n.contains('◇');
+    (is_radiant, is_ace_spec, is_prism_star)
+}
+
 fn generate_deck_in_conn(
     conn: &Connection,
     req: DeckGenRequest,
 ) -> Result<GeneratedDeckResult, String> {
-    let mode = req.mode_id.to_lowercase();
+    let mode = req.mode_id.trim().to_lowercase();
+    if !["standard", "expanded", "glc", "unlimited", "prerelease"].contains(&mode.as_str()) {
+        return Err(format!("Невідомий формат колоди: {}", mode));
+    }
     let target_total: usize = if mode == "prerelease" { 40 } else { 60 };
     let is_glc = mode == "glc";
     let max_copies_default: usize = if is_glc {
@@ -943,82 +1357,109 @@ fn generate_deck_in_conn(
         .clone()
         .unwrap_or_else(|| "balanced".to_string())
         .to_lowercase();
-    let (target_poke, target_trainer, target_energy): (usize, usize, usize) =
+    let (target_poke, target_trainer): (usize, usize) =
         if mode == "prerelease" {
-            (14, 12, 14)
+            (14, 12)
         } else {
             match archetype.as_str() {
-                "aggro" => (18, 28, 14),
-                "evolution" => (18, 30, 12),
-                _ => (15, 31, 14),
+                "aggro" => (18, 28),
+                "evolution" => (18, 30),
+                _ => (15, 31),
             }
         };
 
-    let mut format_clauses: Vec<String> = Vec::new();
-    if mode == "standard" || mode == "prerelease" {
-        format_clauses.push(
-            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
-                .to_string(),
-        );
-    } else if mode == "expanded" || mode == "glc" {
-        format_clauses.push(
-            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
-                .to_string(),
-        );
-    }
-
-    let forbid_rule_box = is_glc || archetype == "no_rulebox" || mode == "prerelease";
-    if forbid_rule_box {
-        format_clauses.push(format!("NOT {}", RULE_BOX_SQL));
-    }
-
-    let format_where = if format_clauses.is_empty() {
-        "1=1".to_string()
+    let forbid_rule_box = is_glc || archetype == "no_rulebox";
+    let mut format_where = if mode == "prerelease" {
+        format_deck_where("standard")
     } else {
-        format_clauses.join(" AND ")
+        format_deck_where(&mode)
     };
+    if forbid_rule_box && !is_glc {
+        format_where = format!("({}) AND NOT ({})", format_where, RULE_BOX_SQL);
+    }
 
-    let mut common_clauses = format_clauses.clone();
+    let mut common_clauses = vec![format!("({})", format_where)];
     let mut year_params: Vec<SqlValue> = Vec::new();
     if let Some(yf) = req.year_from {
         if yf > 1990 {
-            common_clauses
-                .push("CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= ?".into());
+            common_clauses.push(
+                "CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '2000') AS INTEGER) >= ?".into(),
+            );
             year_params.push(SqlValue::Integer(yf as i64));
         }
     }
     if let Some(yt) = req.year_to {
         if yt > 1990 {
-            common_clauses
-                .push("CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= ?".into());
+            common_clauses.push(
+                "CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '2000') AS INTEGER) <= ?".into(),
+            );
             year_params.push(SqlValue::Integer(yt as i64));
         }
     }
-    let common_where = if common_clauses.is_empty() {
-        "1=1".to_string()
-    } else {
-        common_clauses.join(" AND ")
-    };
+    if let (Some(yf), Some(yt)) = (req.year_from, req.year_to) {
+        if yf > 1990 && yt > 1990 && yf > yt {
+            return Err("Початковий рік не може бути більшим за кінцевий".to_string());
+        }
+    }
+    let common_where = common_clauses.join(" AND ");
 
     let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
-    if chosen_elem.is_empty() || chosen_elem == "auto" {
-        let elem_pool = [
-            "Вогонь",
-            "Вода",
-            "Трава",
-            "Електрика",
-            "Психіка",
-            "Бій",
-            "Темрява",
-            "Метал",
-        ];
-        let idx = (std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos() as usize)
-            % elem_pool.len();
-        chosen_elem = elem_pool[idx].to_string();
+    if chosen_elem.is_empty() || chosen_elem.eq_ignore_ascii_case("auto") {
+        let type_sql = format!(
+            "SELECT c.primary_element, COALESCE(c.types, '') FROM cards c \
+             WHERE ({}) AND c.supertype IN ('Покемон', 'Pokémon')",
+            common_where
+        );
+        let mut stmt = conn.prepare(&type_sql).map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(params_from_iter(year_params.clone()), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }).map_err(|e| e.to_string())?;
+        let mut available_elements: HashSet<String> = HashSet::new();
+        for row in rows {
+            let (primary, types_json) = row.map_err(|e| e.to_string())?;
+            if !primary.trim().is_empty() {
+                available_elements.insert(primary.trim().to_string());
+            }
+            if let Ok(serde_json::Value::Array(values)) = serde_json::from_str::<serde_json::Value>(&types_json) {
+                for value in values {
+                    let found = if let Some(text) = value.as_str() {
+                        Some(text.to_string())
+                    } else if let Some(object) = value.as_object() {
+                        object.get("type").or_else(|| object.get("name")).or_else(|| object.get("element"))
+                            .and_then(|item| item.as_str()).map(str::to_string)
+                    } else {
+                        None
+                    };
+                    if let Some(element) = found.filter(|element| !element.trim().is_empty()) {
+                        available_elements.insert(element.trim().to_string());
+                    }
+                }
+            }
+        }
+        let mut available_elements: Vec<String> = available_elements.into_iter().collect();
+        available_elements.sort();
+        if available_elements.is_empty() {
+            return Err("Не знайдено тип Pokémon у вибраному форматі/діапазоні".to_string());
+        }
+        let selects = available_elements.iter().enumerate()
+            .map(|(index, _)| if index == 0 {
+                format!("SELECT ?{} AS value", index + 1)
+            } else {
+                format!("SELECT ?{}", index + 1)
+            })
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ");
+        let random_sql = format!("SELECT value FROM ({}) ORDER BY RANDOM() LIMIT 1", selects);
+        let type_params: Vec<SqlValue> = available_elements.into_iter().map(SqlValue::Text).collect();
+        chosen_elem = conn.query_row(&random_sql, params_from_iter(type_params), |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Не вдалося обрати тип Pokémon: {}", e))?;
     }
+    let element_en = element_english_name(&chosen_elem)
+        .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
+    let elem_params = vec![
+        SqlValue::Text(chosen_elem.clone()),
+        SqlValue::Text(format!("%{}%", element_en.to_lowercase())),
+    ];
 
     let order_prefix = if req.prefer_favorites {
         "COALESCE(is_favorite, 0) DESC, RANDOM()"
@@ -1033,6 +1474,7 @@ fn generate_deck_in_conn(
         name_en: String,
         subtype: String,
         stage: String,
+        evolves_from: String,
         element: String,
         set_info: String,
         rules_summary: String,
@@ -1043,73 +1485,117 @@ fn generate_deck_in_conn(
                             extra_where: &str,
                             extra_params: &[SqlValue],
                             limit: usize|
-     -> Vec<RawCandidate> {
+     -> Result<Vec<RawCandidate>, String> {
         let sql = format!(
-            "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(card_subtype_ua, card_subtype_en, ''), COALESCE(stage, ''), COALESCE(primary_element, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, ''), COALESCE(rules_summary, '') FROM cards WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
+            "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
+             COALESCE(c.card_subtype_ua, c.card_subtype_en, ''), COALESCE(c.stage, ''), \
+             COALESCE(c.evolves_from, ''), COALESCE(c.primary_element, ''), \
+             COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, ''), \
+             COALESCE(c.rules_summary, '') \
+             FROM cards c WHERE ({}) AND ({}) ORDER BY {} LIMIT {}",
             base_where, extra_where, order_prefix, limit
         );
         let mut all_params = Vec::with_capacity(base_params.len() + extra_params.len());
         all_params.extend_from_slice(base_params);
         all_params.extend_from_slice(extra_params);
 
+        let mut stmt = conn.prepare(&sql).map_err(|e| format!("Помилка SQL генератора: {}", e))?;
+        let rows = stmt.query_map(params_from_iter(all_params), |r| {
+            Ok(RawCandidate {
+                id: r.get(0)?,
+                name_uk: r.get(1)?,
+                name_en: r.get(2)?,
+                subtype: r.get(3)?,
+                stage: r.get(4)?,
+                evolves_from: r.get(5)?,
+                element: r.get(6)?,
+                set_info: r.get(7)?,
+                rules_summary: r.get(8)?,
+            })
+        }).map_err(|e| format!("Помилка читання кандидатів генератора: {}", e))?;
+
         let mut list = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(&sql) {
-            if let Ok(rows) = stmt.query_map(params_from_iter(all_params), |r| {
-                Ok(RawCandidate {
-                    id: r.get(0)?,
-                    name_uk: r.get(1)?,
-                    name_en: r.get(2)?,
-                    subtype: r.get(3)?,
-                    stage: r.get(4)?,
-                    element: r.get(5)?,
-                    set_info: r.get(6)?,
-                    rules_summary: r.get(7)?,
-                })
-            }) {
-                for item in rows.flatten() {
-                    list.push(item);
-                }
-            }
+        for item in rows {
+            list.push(item.map_err(|e| format!("Помилка рядка картки: {}", e))?);
         }
-        list
+        Ok(list)
     };
 
     let mut entries: Vec<DeckEntry> = Vec::new();
     let mut name_counts: HashMap<String, usize> = HashMap::new();
+    let mut group_counts: HashMap<String, usize> = HashMap::new();
+    let mut group_name_choices: HashMap<String, String> = HashMap::new();
+    let mut selected_pokemon_names: HashSet<String> = HashSet::new();
+    let mut required_trainer_names: HashSet<String> = HashSet::new();
+    let sup_need = target_trainer / 3;
+    let item_need = target_trainer - sup_need;
+    let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
+    let fossil_item_where = format!("({}) AND NOT ({})", item_where, STADIUM_SQL);
     let mut ace_spec_used = false;
     let mut radiant_used = false;
-    let mut gold_star_used = false;
-    let mut prism_used = std::collections::HashSet::new();
+    let mut prism_used = HashSet::new();
 
-    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool, bool) {
-        let low_n = c.name_en.to_lowercase();
-        let low_s = c.subtype.to_lowercase();
-        let low_r = c.rules_summary.to_lowercase();
-        let is_rad = low_n.starts_with("radiant ") || low_r.contains("radiant");
-        let is_ace = low_s.contains("ace spec") || low_r.contains("ace spec");
-        let is_prism = low_s.contains("prism")
-            || low_n.contains("prism star")
-            || low_n.contains('◇')
-            || low_r.contains("prism star");
-        let is_gold = low_n.contains('☆') || low_n.contains('★') || low_n.starts_with("shining ");
-        (is_rad, is_ace, is_prism, is_gold)
+    let is_one_per_deck = |c: &RawCandidate| -> (bool, bool, bool) {
+        one_per_deck_flags(&c.name_en, &c.subtype, &c.rules_summary)
     };
 
     let mut add_cards_from_pool =
-        |pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
+        |mut pool: Vec<RawCandidate>, needed: usize, cat: &str, preferred_copies: usize| -> usize {
             if needed == 0 {
                 return 0;
+            }
+            if cat == "trainer" {
+                pool.sort_by_key(|c| !required_trainer_names.contains(&normalized_card_name(&c.name_en)));
             }
             let mut added = 0;
             for c in pool {
                 if added >= needed {
                     break;
                 }
-                let norm_name = c.name_en.trim().to_lowercase();
+                let norm_name = normalized_card_name(&c.name_en);
                 if norm_name.is_empty() {
                     continue;
                 }
-                let (is_rad, is_ace, is_prism, is_gold) = is_one_per_deck(&c);
+                let mut required_parent: Option<String> = None;
+                if cat == "pokemon" {
+                    let parent = normalized_card_name(&c.evolves_from);
+                    let stage = c.stage.to_lowercase();
+                    let is_restored = stage.contains("відновлен") || stage.contains("restored");
+                    let is_evolution = stage.contains("стадія 1") || stage.contains("стадія 2")
+                        || stage.contains("stage 1") || stage.contains("stage 2")
+                        || stage.contains("vmax") || stage.contains("vstar") || stage.contains("mega")
+                        || stage.contains("break") || is_restored;
+                    if is_evolution && parent.is_empty() {
+                        continue;
+                    }
+                    if !parent.is_empty() && !selected_pokemon_names.contains(&parent) {
+                        if !is_restored || (required_trainer_names.len() >= item_need && !required_trainer_names.contains(&parent)) {
+                            continue;
+                        }
+                        let fossil_sql = format!(
+                            "SELECT EXISTS(SELECT 1 FROM cards c WHERE LOWER(REPLACE(TRIM(COALESCE(c.name_en, '')), 'é', 'e')) = ? AND ({}) AND ({}))",
+                            fossil_item_where, common_where
+                        );
+                        let mut fossil_params = vec![SqlValue::Text(parent.clone())];
+                        fossil_params.extend(year_params.clone());
+                        let fossil_exists: i64 = conn.query_row(
+                            &fossil_sql,
+                            params_from_iter(fossil_params),
+                            |row| row.get(0),
+                        ).unwrap_or(0);
+                        if fossil_exists == 0 {
+                            continue;
+                        }
+                        required_parent = Some(parent.clone());
+                    }
+                }
+                let is_v_union = c.stage.to_lowercase().contains("v-union") || norm_name.contains("v-union");
+                let is_legend = c.stage.to_lowercase().contains("legend") || norm_name.ends_with(" legend")
+                    || c.subtype.to_lowercase().contains("legend");
+                if cat == "pokemon" && (is_v_union || is_legend) {
+                    continue; // These are multi-card packages; do not generate incomplete halves.
+                }
+                let (is_rad, is_ace, is_prism) = is_one_per_deck(&c);
                 if is_rad && radiant_used {
                     continue;
                 }
@@ -1119,18 +1605,24 @@ fn generate_deck_in_conn(
                 if is_prism && prism_used.contains(&norm_name) {
                     continue;
                 }
-                if mode == "unlimited" && is_gold && gold_star_used {
+
+                let is_v_union = c.stage.to_lowercase().contains("v-union") || norm_name.contains("v-union");
+                let copy_name_key = deck_copy_name_key(&norm_name);
+                let group = deck_copy_group(&norm_name);
+                if group_name_choices.get(&group).is_some_and(|chosen| chosen != &copy_name_key) {
+                    continue;
+                }
+                let count_key = if is_v_union { format!("vunion-part:{}", c.id) } else { copy_name_key.clone() };
+                let group_count = *group_counts.get(&group).unwrap_or(&0);
+                let cur_cnt = *name_counts.get(&count_key).unwrap_or(&0);
+                let is_single = is_rad || is_ace || is_prism;
+                let max_for_card = if is_single || is_v_union { 1 } else { max_copies_default };
+                let max_for_group = if is_glc { 1 } else { max_copies_default };
+                if cur_cnt >= max_for_card || group_count >= max_for_group {
                     continue;
                 }
 
-                let is_single = is_rad || is_ace || is_prism || (mode == "unlimited" && is_gold);
-                let cur_cnt = *name_counts.get(&norm_name).unwrap_or(&0);
-                let max_for_card = if is_single { 1 } else { max_copies_default };
-                if cur_cnt >= max_for_card {
-                    continue;
-                }
-
-                let rem_slot = max_for_card - cur_cnt;
+                let rem_slot = (max_for_card - cur_cnt).min(max_for_group - group_count);
                 let rem_need = needed - added;
                 let take = preferred_copies.min(rem_slot).min(rem_need).max(1);
 
@@ -1143,10 +1635,19 @@ fn generate_deck_in_conn(
                 if is_prism {
                     prism_used.insert(norm_name.clone());
                 }
-                if mode == "unlimited" && is_gold {
-                    gold_star_used = true;
+                name_counts.insert(count_key, cur_cnt + take);
+                group_counts.insert(group.clone(), group_count + take);
+                group_name_choices.entry(group).or_insert(copy_name_key);
+                if cat == "pokemon" {
+                    selected_pokemon_names.insert(norm_name);
+                    let local_name = normalized_card_name(&c.name_uk);
+                    if !local_name.is_empty() {
+                        selected_pokemon_names.insert(local_name);
+                    }
+                    if let Some(parent) = required_parent {
+                        required_trainer_names.insert(parent);
+                    }
                 }
-                name_counts.insert(norm_name, cur_cnt + take);
 
                 if let Some(existing) = entries.iter_mut().find(|e| e.card_id == c.id) {
                     existing.count += take;
@@ -1171,12 +1672,11 @@ fn generate_deck_in_conn(
             added
         };
 
-    // 1. ДОБИРАЄМО ПОКЕМОНІВ (без хибного LIKE '%basic%' на card_subtype_en)
-    let elem_param = [SqlValue::Text(chosen_elem.clone())];
-    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
-    let evo_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
-    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ?";
-
+    // 1. Pokémon: primary type OR a printed dual type may match the selected GLC type.
+    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage IN ('Базова стадія', 'Basic') OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
+    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Stage 1')";
+    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'Stage 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'Mega Evolution')";
+    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?)";
     let basic_target = if archetype == "aggro" {
         (target_poke * 2) / 3
     } else {
@@ -1185,14 +1685,22 @@ fn generate_deck_in_conn(
     let copies_poke = if is_glc { 1 } else { 2 };
 
     let mut poke_added = add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, basic_where, &elem_param, 100),
+        fetch_candidates(&common_where, &year_params, basic_where, &elem_params, 160)?,
         basic_target,
         "pokemon",
         copies_poke,
     );
     if poke_added < target_poke {
         poke_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, evo_where, &elem_param, 100),
+            fetch_candidates(&common_where, &year_params, stage1_where, &elem_params, 160)?,
+            target_poke - poke_added,
+            "pokemon",
+            copies_poke,
+        );
+    }
+    if poke_added < target_poke {
+        poke_added += add_cards_from_pool(
+            fetch_candidates(&common_where, &year_params, advanced_where, &elem_params, 160)?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
@@ -1204,157 +1712,134 @@ fn generate_deck_in_conn(
                 &common_where,
                 &year_params,
                 any_elem_poke_where,
-                &elem_param,
-                120,
-            ),
+                &elem_params,
+                320,
+            )?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
         );
     }
-    // Фолбек у межах формату (якщо обрано вузькі роки)
-    if poke_added < target_poke {
-        poke_added += add_cards_from_pool(
-            fetch_candidates(&format_where, &[], basic_where, &elem_param, 100),
-            basic_target.saturating_sub(poke_added),
-            "pokemon",
-            copies_poke,
-        );
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(
-                fetch_candidates(&format_where, &[], any_elem_poke_where, &elem_param, 120),
-                target_poke - poke_added,
-                "pokemon",
-                copies_poke,
-            );
-        }
-    }
-    // Для не-GLC режимів — добираємо Безбарвних Покемонів
+
+    // Colorless Pokémon may support a non-GLC deck, but never bypass format/year constraints.
     if poke_added < target_poke && !is_glc {
-        let colorless_where =
-            "supertype IN ('Покемон', 'Pokémon') AND primary_element = 'Безбарвний'";
+        let colorless_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = 'Безбарвний' OR LOWER(COALESCE(types, '')) LIKE '%colorless%')";
         poke_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, colorless_where, &[], 80),
+            fetch_candidates(&common_where, &year_params, colorless_where, &[], 120)?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
         );
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(
-                fetch_candidates(&format_where, &[], colorless_where, &[], 80),
-                target_poke - poke_added,
-                "pokemon",
-                copies_poke,
-            );
-        }
     }
 
-    // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ
+    // 2. Trainers: only candidates inside the selected format and year range.
     let copies_trainer = if is_glc { 1 } else { 2 };
-    let sup_need = target_trainer / 3;
-    let item_need = target_trainer - sup_need;
-
     let sup_where = format!("supertype IN ('Тренер', 'Trainer') AND {}", SUPPORTER_SQL);
-    let item_where = format!("supertype IN ('Тренер', 'Trainer') AND NOT {}", SUPPORTER_SQL);
     let any_trainer_where = "supertype IN ('Тренер', 'Trainer')";
 
     let mut tr_added = add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, &sup_where, &[], 100),
+        fetch_candidates(&common_where, &year_params, &sup_where, &[], 180)?,
         sup_need,
         "trainer",
         copies_trainer,
     );
     tr_added += add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, &item_where, &[], 140),
+        fetch_candidates(&common_where, &year_params, &item_where, &[], 240)?,
         item_need,
         "trainer",
         copies_trainer,
     );
     if tr_added < target_trainer {
         tr_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, any_trainer_where, &[], 140),
-            target_trainer - tr_added,
-            "trainer",
-            copies_trainer,
-        );
-    }
-    if tr_added < target_trainer {
-        tr_added += add_cards_from_pool(
-            fetch_candidates(&format_where, &[], any_trainer_where, &[], 140),
-            target_trainer - tr_added,
-            "trainer",
-            copies_trainer,
-        );
-    }
-    if tr_added < target_trainer {
-        let safe_fb_where = if forbid_rule_box {
-            format!("NOT {}", RULE_BOX_SQL)
-        } else {
-            "1=1".to_string()
-        };
-        tr_added += add_cards_from_pool(
-            fetch_candidates(&safe_fb_where, &[], any_trainer_where, &[], 140),
+            fetch_candidates(&common_where, &year_params, any_trainer_where, &[], 320)?,
             target_trainer - tr_added,
             "trainer",
             copies_trainer,
         );
     }
 
-    // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (тільки справжні базові Енергії, без Double Colorless!)
+    drop(add_cards_from_pool);
+
+    if poke_added != target_poke {
+        return Err(format!(
+            "Недостатньо легальних Pokémon обраного типу: {}/{}. Змініть тип або послабте фільтри року.",
+            poke_added, target_poke
+        ));
+    }
+    if tr_added != target_trainer {
+        return Err(format!(
+            "Недостатньо легальних карт Тренерів: {}/{}. Послабте фільтри року.",
+            tr_added, target_trainer
+        ));
+    }
+    for required_name in &required_trainer_names {
+        if !entries.iter().any(|entry| entry.category == "trainer"
+            && normalized_card_name(&entry.name_en) == *required_name)
+        {
+            return Err(format!("Для Restored Pokémon потрібна карта-предмет: {}", required_name));
+        }
+    }
+
+    // 3. Basic Energy: Basic Energy is unlimited, but the selected printing must obey
+    // the same format/year pool. Dragon and Colorless decks may use any Basic Energy type.
     let current_sum = poke_added + tr_added;
-    let energy_need = if target_total > current_sum {
-        target_total - current_sum
-    } else {
-        target_energy.min(target_total.saturating_sub(current_sum))
-    };
-
-    let elem_en = match chosen_elem.as_str() {
-        "Вогонь" => "fire",
-        "Вода" => "water",
-        "Трава" => "grass",
-        "Електрика" => "lightning",
-        "Психіка" => "psychic",
-        "Бій" => "fighting",
-        "Темрява" => "darkness",
-        "Метал" => "metal",
-        "Фея" => "fairy",
-        _ => "fire",
-    };
-
+    let energy_need = target_total.saturating_sub(current_sum);
     let mut en_added = 0;
     if energy_need > 0 {
-        let exact_sql = "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
-            FROM cards \
-            WHERE supertype IN ('Енергія', 'Energy') \
-              AND (LOWER(TRIM(name_en)) = ?1 OR LOWER(TRIM(name_en)) = ?2) \
-            ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
-            LIMIT 1";
-        let p_basic = format!("basic {} energy", elem_en);
-        let p_plain = format!("{} energy", elem_en);
+        let all_basic_names = [
+            "basic fire energy", "fire energy",
+            "basic water energy", "water energy",
+            "basic grass energy", "grass energy",
+            "basic lightning energy", "lightning energy",
+            "basic psychic energy", "psychic energy",
+            "basic fighting energy", "fighting energy",
+            "basic darkness energy", "darkness energy",
+            "basic metal energy", "metal energy",
+            "basic fairy energy", "fairy energy",
+        ];
+        let mut energy_names: Vec<String> = if let Some(elem) = element_basic_energy_name(&chosen_elem) {
+            vec![format!("basic {} energy", elem), format!("{} energy", elem)]
+        } else {
+            all_basic_names.iter().map(|s| s.to_string()).collect()
+        };
 
-        let energy_row = conn
-            .query_row(exact_sql, [&p_basic, &p_plain], |r| {
+        let query_energy = |names: &[String]| -> Result<Option<(String, String, String, String)>, String> {
+            if names.is_empty() {
+                return Ok(None);
+            }
+            let placeholders = vec!["?"; names.len()].join(", ");
+            let sql = format!(
+                "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
+                 COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, '') \
+                 FROM cards c \
+                 WHERE c.supertype IN ('Енергія', 'Energy') \
+                   AND LOWER(TRIM(COALESCE(c.name_en, ''))) IN ({}) \
+                   AND ({}) \
+                 ORDER BY CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
+                 LIMIT 1",
+                placeholders, common_where
+            );
+            let mut params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
+            params.extend_from_slice(&year_params);
+            match conn.query_row(&sql, params_from_iter(params), |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                 ))
-            })
-            .ok()
-            .or_else(|| {
-                conn.query_row(
-                    "SELECT id, COALESCE(name_uk, name_en, ''), COALESCE(name_en, ''), COALESCE(set_name_ua, set_name_en, '') || ' #' || COALESCE(card_number, '') \
-                     FROM cards \
-                     WHERE supertype IN ('Енергія', 'Energy') \
-                       AND LOWER(TRIM(name_en)) IN ('basic fire energy', 'basic water energy', 'basic grass energy', 'basic lightning energy', 'basic psychic energy', 'basic fighting energy', 'basic darkness energy', 'basic metal energy', 'fire energy', 'water energy', 'grass energy', 'lightning energy') \
-                     ORDER BY CASE WHEN LOWER(TRIM(name_en)) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
-                     LIMIT 1",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .ok()
-            });
+            }) {
+                Ok(row) => Ok(Some(row)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(format!("Помилка добору базової енергії: {}", e)),
+            }
+        };
+
+        let mut energy_row = query_energy(&energy_names)?;
+        if energy_row.is_none() && energy_names.len() != all_basic_names.len() {
+            energy_names = all_basic_names.iter().map(|s| s.to_string()).collect();
+            energy_row = query_energy(&energy_names)?;
+        }
 
         if let Some((eid, euk, een, eset)) = energy_row {
             entries.push(DeckEntry {
@@ -1372,6 +1857,12 @@ fn generate_deck_in_conn(
     }
 
     let total_cards = poke_added + tr_added + en_added;
+    if total_cards != target_total {
+        return Err(format!(
+            "Не вдалося зібрати повну колоду: {}/{}. Послабте фільтри року або змініть тип/архетип.",
+            total_cards, target_total
+        ));
+    }
     Ok(GeneratedDeckResult {
         mode_id: mode,
         total_cards,
@@ -1393,22 +1884,18 @@ mod commands {
     ) -> Result<PokemonCard, String> {
         state.with_conn(|conn| {
             let excl = exclude_ids.unwrap_or_default();
-            if !excl.is_empty() {
-                let placeholders = vec!["?"; excl.len()].join(", ");
-                let sql = format!(
-                    "SELECT {} FROM cards WHERE id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                    CARD_SELECT_COLS, placeholders
-                );
-                let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
-                if let Ok(card) = query_card_by_sql(conn, &sql, params) {
-                    return Ok(card);
-                }
+            if excl.is_empty() {
+                let sql = format!("SELECT {} FROM cards c ORDER BY RANDOM() LIMIT 1", CARD_SELECT_COLS);
+                return query_card_by_sql(conn, &sql, Vec::new());
             }
+            let placeholders = vec!["?"; excl.len()].join(", ");
             let sql = format!(
-                "SELECT {} FROM cards ORDER BY RANDOM() LIMIT 1",
-                CARD_SELECT_COLS
+                "SELECT {} FROM cards c WHERE c.id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
+                CARD_SELECT_COLS, placeholders
             );
-            query_card_by_sql(conn, &sql, Vec::new())
+            let params: Vec<SqlValue> = excl.into_iter().map(SqlValue::Text).collect();
+            query_card_by_sql(conn, &sql, params)
+                .map_err(|e| format!("Не залишилося карток після застосування виключень: {}", e))
         })
     }
 
@@ -1420,45 +1907,36 @@ mod commands {
         exclude_ids: Option<Vec<String>>,
     ) -> Result<PokemonCard, String> {
         state.with_conn(|conn| {
-            let (where_sql, mut params) = build_filter_where(&filter);
+            let (mut where_sql, mut params) = build_filter_where(&filter);
             let order_sql = build_order_by(&filter.sort_by);
+            let excl = exclude_ids.unwrap_or_default();
+            if !excl.is_empty() {
+                let placeholders = vec!["?"; excl.len()].join(", ");
+                where_sql = format!("({}) AND c.id NOT IN ({})", where_sql, placeholders);
+                for id in excl {
+                    params.push(SqlValue::Text(id));
+                }
+            }
+
+            let count_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
+            let total: usize = conn
+                .query_row(&count_sql, params_from_iter(params.clone()), |row| row.get::<_, i64>(0))
+                .map_err(|e| e.to_string())? as usize;
+            if total == 0 {
+                return Err("За фільтрами не залишилося карток (можливо, усі виключені)".to_string());
+            }
 
             if order_sql == "RANDOM()" {
-                let excl = exclude_ids.unwrap_or_default();
-                if !excl.is_empty() {
-                    let placeholders = vec!["?"; excl.len()].join(", ");
-                    let sql_excl = format!(
-                        "SELECT {} FROM cards WHERE ({}) AND id NOT IN ({}) ORDER BY RANDOM() LIMIT 1",
-                        CARD_SELECT_COLS, where_sql, placeholders
-                    );
-                    let mut params_excl = params.clone();
-                    for eid in excl {
-                        params_excl.push(SqlValue::Text(eid));
-                    }
-                    if let Ok(card) = query_card_by_sql(conn, &sql_excl, params_excl) {
-                        return Ok(card);
-                    }
-                }
                 let sql = format!(
-                    "SELECT {} FROM cards WHERE {} ORDER BY RANDOM() LIMIT 1",
+                    "SELECT {} FROM cards c WHERE ({}) ORDER BY RANDOM() LIMIT 1",
                     CARD_SELECT_COLS, where_sql
                 );
                 query_card_by_sql(conn, &sql, params)
             } else {
-                let count_sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
-                let total: usize = conn
-                    .query_row(&count_sql, params_from_iter(params.clone()), |row| {
-                        row.get::<_, i64>(0)
-                    })
-                    .map_err(|e| e.to_string())? as usize;
-
-                if total == 0 {
-                    return Err("За заданими фільтрами карток не знайдено".to_string());
-                }
                 let offset = seq_index % total;
                 params.push(SqlValue::Integer(offset as i64));
                 let sql = format!(
-                    "SELECT {} FROM cards WHERE {} ORDER BY {} LIMIT 1 OFFSET ?",
+                    "SELECT {} FROM cards c WHERE ({}) ORDER BY {} LIMIT 1 OFFSET ?",
                     CARD_SELECT_COLS, where_sql, order_sql
                 );
                 query_card_by_sql(conn, &sql, params)
@@ -1629,7 +2107,9 @@ mod commands {
 
         #[cfg(desktop)]
         {
-            window.set_always_on_top(pinned).map_err(|e| e.to_string())?;
+            window
+                .set_always_on_top(pinned)
+                .map_err(|e| e.to_string())?;
 
             #[cfg(target_os = "linux")]
             {
@@ -1771,10 +2251,17 @@ mod commands {
         let ready = is_valid_db_file(&db_path);
         let bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
         let card_count = if ready {
-            open_db_at(&db_path)
-                .ok()
-                .and_then(|c| c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0)).ok())
-                .unwrap_or(0)
+            if let Ok(_lifecycle) = db_read_guard() {
+                open_db_at(&db_path)
+                    .ok()
+                    .and_then(|c| {
+                        c.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get::<_, i64>(0))
+                            .ok()
+                    })
+                    .unwrap_or(0)
+            } else {
+                0
+            }
         } else {
             0
         };
@@ -1806,11 +2293,6 @@ mod commands {
         }
         let gz_bytes = resp.bytes().await.map_err(|e| e.to_string())?;
         let tmp_path = db_path.with_extension("db.tmp");
-        let existing_favs = if is_valid_db_file(&db_path) {
-            read_existing_favorites(&db_path)
-        } else {
-            Vec::new()
-        };
 
         let tmp_clone = tmp_path.clone();
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -1825,30 +2307,74 @@ mod commands {
                 }
                 std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| e.to_string())?;
             }
+            out.sync_all().map_err(|e| e.to_string())?;
             Ok(())
         })
         .await
         .map_err(|e| e.to_string())??;
 
+        if let Err(err) = validate_sqlite_db(&tmp_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("Перевірка завантаженої БД не пройдена: {}", err));
+        }
+
+        // Exclusive lifecycle lock waits for all shared and background readers to close.
+        let _lifecycle = db_write_guard()?;
+        let existing_favs = if is_valid_db_file(&db_path) {
+            read_existing_favorites_unlocked(&db_path)
+        } else {
+            Vec::new()
+        };
         state.reset();
+        checkpoint_db_file(&db_path);
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
         let _ = fs::remove_file(db_path.with_extension("db-shm"));
-        fs::rename(&tmp_path, &db_path).map_err(|e| e.to_string())?;
+
+        let backup_path = db_path.with_extension("db.bak");
+        let _ = fs::remove_file(&backup_path);
+        let had_existing = db_path.exists();
+        if had_existing {
+            fs::rename(&db_path, &backup_path)
+                .map_err(|e| format!("Не вдалося створити резервну копію БД: {}", e))?;
+        }
+
+        if let Err(err) = fs::rename(&tmp_path, &db_path) {
+            if had_existing {
+                let _ = fs::rename(&backup_path, &db_path);
+            }
+            return Err(format!("Не вдалося атомарно замінити БД: {}", err));
+        }
+
+        if let Err(err) = validate_sqlite_db(&db_path) {
+            let _ = fs::remove_file(&db_path);
+            if had_existing {
+                let _ = fs::rename(&backup_path, &db_path);
+            }
+            return Err(format!("Нова БД не пройшла повторну перевірку: {}", err));
+        }
+
         configure_db_once(&db_path);
         restore_favorites(&db_path, &existing_favs);
+        let _ = fs::remove_file(&backup_path);
+        drop(_lifecycle);
         Ok(get_db_status())
     }
 
     #[tauri::command]
     pub fn delete_local_database(state: tauri::State<'_, DbState>) -> Result<DbStatus, String> {
+        let _lifecycle = db_write_guard()?;
         state.reset();
         let db_path = get_db_path();
-        let _ = fs::remove_file(&db_path);
+        checkpoint_db_file(&db_path);
+        if db_path.exists() {
+            fs::remove_file(&db_path).map_err(|e| format!("Не вдалося видалити БД: {}", e))?;
+        }
         let _ = fs::remove_file(db_path.with_extension("db-wal"));
         let _ = fs::remove_file(db_path.with_extension("db-shm"));
         if let Some(parent) = db_path.parent() {
             let _ = fs::remove_file(parent.join(".guppy_db_stamp"));
         }
+        drop(_lifecycle);
         Ok(get_db_status())
     }
 
@@ -1984,9 +2510,450 @@ mod tests {
 
     fn count_matching(conn: &Connection, filter: &CardFilter) -> i64 {
         let (where_sql, params) = build_filter_where(filter);
-        let sql = format!("SELECT COUNT(*) FROM cards WHERE {}", where_sql);
+        let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
         conn.query_row(&sql, params_from_iter(params), |r| r.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn test_errata_copy_groups_treat_alias_names_as_one_name() {
+        assert_eq!(deck_copy_group("Professor's Research"), deck_copy_group("Professor Sycamore"));
+        assert_eq!(deck_copy_group("Professor's Research"), deck_copy_group("Professor Juniper"));
+        assert_eq!(deck_copy_group("Boss's Orders"), deck_copy_group("Lysandre"));
+        assert_eq!(deck_copy_name_key("Professor's Research (Professor Oak)"), "professor's research");
+        assert_eq!(deck_copy_name_key("Boss's Orders (Giovanni)"), "boss's orders");
+        assert_ne!(deck_copy_group("Professor's Research"), deck_copy_group("Boss's Orders"));
+        assert_ne!(deck_copy_group("Lysandre"), deck_copy_group("Lysandre's Trump Card"));
+    }
+
+    #[test]
+    fn test_one_per_deck_special_card_limits() {
+        // Gold Star / Shining cards do not have a blanket one-copy deck limit.
+        assert_eq!(
+            one_per_deck_flags("Charizard ☆", "Pokémon", ""),
+            (false, false, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Shining Charizard", "Pokémon", ""),
+            (false, false, false)
+        );
+
+        // These special categories remain separately constrained.
+        assert_eq!(
+            one_per_deck_flags("Radiant Charizard", "Pokémon", ""),
+            (true, false, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Mew", "ACE SPEC", ""),
+            (false, true, false)
+        );
+        assert_eq!(
+            one_per_deck_flags("Giratina ◇", "Pokémon", ""),
+            (false, false, true)
+        );
+    }
+
+    #[test]
+    fn test_errata_copy_groups_and_constructed_limits() {
+        assert_eq!(
+            deck_copy_group("Professor's Research"),
+            deck_copy_group("Professor Sycamore")
+        );
+        assert_eq!(
+            deck_copy_group("Professor Juniper"),
+            deck_copy_group("Professor's Research")
+        );
+        assert_eq!(
+            deck_copy_group("Boss's Orders"),
+            deck_copy_group("Lysandre")
+        );
+        assert_ne!(
+            deck_copy_group("Boss's Orders"),
+            deck_copy_group("Team Rocket's Handiwork")
+        );
+    }
+
+    #[test]
+    fn test_glc_ban_list_is_print_specific() {
+        let banned = [
+            ("Chip-Chip Ice Axe", "Unbroken Bonds", "165/214", "2019-05-03"),
+            ("Dimension Valley", "Phantom Forces", "93/119", "2014-11-05"),
+            ("Double Colorless Energy", "Shining Legends", "69/73", "2017-10-06"),
+            ("Duskull", "Cosmic Eclipse", "83/236", "2019-11-01"),
+            ("Forest of Giant Plants", "Ancient Origins", "74/98", "2015-08-12"),
+            ("Hiker", "Celestial Storm", "133/168", "2018-08-03"),
+            ("Hiker", "Hidden Fates", "SV85/SV94", "2019-08-23"),
+            ("Kyogre", "Shining Fates", "021/072", "2021-02-19"),
+            ("Lysandre's Trump Card", "Phantom Forces", "99/119", "2014-11-05"),
+            ("Marshadow", "Shining Legends", "45/73", "2017-10-06"),
+            ("Marshadow", "SM Black Star Promos", "SM85", "2017-11-03"),
+            ("Oranguru", "Ultra Prism", "114/156", "2018-02-02"),
+            ("Pokémon Research Lab", "Unified Minds", "205/236", "2019-08-02"),
+            ("Raikou", "Vivid Voltage", "050/185", "2020-11-13"),
+            ("Twin Energy", "Rebel Clash", "174/192", "2020-05-01"),
+            ("Twin Energy", "Rebel Clash", "209/192", "2020-05-01"),
+        ];
+        for (name, set_name, number, date) in banned {
+            assert!(
+                glc_banned_card(name, set_name, number, date),
+                "expected GLC ban: {} {} {}",
+                name, set_name, number
+            );
+        }
+
+        assert!(!glc_banned_card(
+            "Duskull", "Burning Shadows", "52/147", "2017-08-04"
+        ));
+        assert!(glc_banned_card(
+            "Double Colorless Energy", "Celebrations", "140/159", "2021-10-08"
+        ));
+        assert!(!glc_banned_card(
+            "Hiker", "Hidden Fates", "SV84/SV94", "2019-08-23"
+        ));
+    }
+
+    #[test]
+    fn test_expanded_ban_list_is_print_specific() {
+        let banned = [
+            ("Lysandre's Trump Card", "Phantom Forces", "99/119"),
+            ("Lysandre's Trump Card", "Phantom Forces", "118/119"),
+            ("Archeops", "Noble Victories", "67/101"),
+            ("Archeops", "Dark Explorers", "110/108"),
+            ("Forest of Giant Plants", "Ancient Origins", "74/98"),
+            ("Ghetsis", "Plasma Freeze", "101/116"),
+            ("Ghetsis", "Plasma Freeze", "115/116"),
+            ("Hex Maniac", "Ancient Origins", "75a/98"),
+            ("Puzzle of Time", "BREAKpoint", "109/122"),
+            ("Delinquent", "BREAKpoint", "98b/122"),
+            ("Maxie's Hidden Ball Trick", "Primal Clash", "158/160"),
+            ("Unown", "Lost Thunder", "90/214"),
+            ("Unown", "Lost Thunder", "91/214"),
+            ("Jessie & James", "Hidden Fates", "58/68"),
+            ("Chip-Chip Ice Axe", "Unbroken Bonds", "165/214"),
+            ("Flabébé", "Forbidden Light", "83/131"),
+            ("Island Challenge Amulet", "Cosmic Eclipse", "265/236"),
+            ("Lt. Surge's Strategy", "Hidden Fates", "60/68"),
+            ("Marshadow", "SM Black Star Promos", "SM85"),
+            ("Mismagius", "Unbroken Bonds", "78/214"),
+            ("Red Card", "XY", "124/146"),
+            ("Red Card", "Generations", "71/83"),
+            ("Reset Stamp", "Unified Minds", "206a/236"),
+            ("Milotic", "Flashfire", "23/106"),
+            ("Oranguru", "Ultra Prism", "114/156"),
+            ("Sableye", "Dark Explorers", "62/108"),
+            ("Shaymin-EX", "Roaring Skies", "77a/108"),
+            ("Scoop Up Net", "Rebel Clash", "207/192"),
+            ("Duskull", "Cosmic Eclipse", "83/236"),
+            ("Flapple", "Shining Fates", "SV013/SV122"),
+            ("Flapple", "Astral Radiance", "TG02/TG30"),
+            ("Flapple", "SWSH Black Star Promos", "SWSH022"),
+            ("Medicham V", "Evolving Skies", "083/203"),
+            ("Medicham V", "Evolving Skies", "185/203"),
+            ("Medicham V", "Evolving Skies", "186/203"),
+        ];
+        for (name, set_name, number) in banned {
+            assert!(
+                expanded_banned_card(name, set_name, number),
+                "expected Expanded ban: {} {} {}",
+                name, set_name, number
+            );
+        }
+
+        assert!(!expanded_banned_card("Archeops", "Shining Legends", "105/73"));
+        assert!(!expanded_banned_card("Flapple", "Delta Reign", "022/141"));
+        assert!(!expanded_banned_card("Duskull", "Burning Shadows", "52/147"));
+        assert!(!expanded_banned_card("Double Colorless Energy", "Shining Legends", "69/73"));
+    }
+
+    #[test]
+    fn test_format_legality_sql_uses_current_marks_and_separate_glc_pool() {
+        let standard = format_legal_print_sql("standard");
+        assert!(standard.contains("'H','I','J'"));
+        assert!(!standard.contains("'G','H'"));
+        let expanded = format_legal_print_sql("expanded");
+        assert!(expanded.contains("'D','E','F','G','H','I','J'"));
+        assert!(expanded.contains(EXPANDED_BAN_SQL));
+        let glc = format_legal_print_sql("glc");
+        assert!(glc.contains("2011"));
+        assert!(glc.contains(GLC_BAN_SQL));
+        assert!(glc.contains(TOURNAMENT_ILLEGAL_SQL));
+        assert!(glc.contains(RULE_BOX_SQL));
+        assert!(!RULE_BOX_SQL.to_lowercase().contains("lv.x"));
+        assert!(!RULE_BOX_SQL.to_lowercase().contains("legend"));
+
+        let conn = test_db_conn();
+        for mode in ["standard", "expanded", "glc", "unlimited", "prerelease"] {
+            let sql = format!(
+                "SELECT COUNT(*) FROM cards c WHERE {}",
+                format_deck_where(mode)
+            );
+            conn.query_row(&sql, [], |row| row.get::<_, i64>(0))
+                .unwrap_or_else(|e| panic!("invalid {} legality SQL: {}", mode, e));
+        }
+        assert_eq!(element_english_name("Дракон"), Some("dragon"));
+        assert_eq!(element_english_name("Безбарвний"), Some("colorless"));
+        assert_eq!(element_basic_energy_name("Дракон"), None);
+        assert_eq!(element_basic_energy_name("Фея"), Some("fairy"));
+    }
+
+    #[test]
+    fn test_standard_catalog_has_no_unbacked_rotated_legalities() {
+        let conn = test_db_conn();
+        let legal_print = format_legal_print_sql("standard");
+        let reprint = reprint_equivalent_sql(&legal_print);
+        let stale_where = format!(
+            "UPPER(TRIM(COALESCE(c.regulation_mark, ''))) NOT IN ('H','I','J','NONE','NULL') \
+             AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": true%' \
+                  OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": \"legal\"%') \
+             AND NOT ({})",
+            reprint
+        );
+        let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", stale_where);
+        let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+        let stale_ids_sql = format!(
+            "SELECT GROUP_CONCAT(id, ',') FROM (SELECT c.id FROM cards c WHERE {} LIMIT 30)",
+            stale_where
+        );
+        let stale_ids: String = conn.query_row(&stale_ids_sql, [], |row| row.get(0)).unwrap_or_default();
+        assert_eq!(
+            stale_count,
+            0,
+            "catalog contains {} unbacked Standard legality flags (first IDs: {})",
+            stale_count,
+            stale_ids
+        );
+    }
+
+    #[test]
+    fn test_expanded_catalog_has_no_unbacked_pre_black_white_legalities() {
+        let conn = test_db_conn();
+        let reprint = reprint_equivalent_sql(&format_legal_print_sql("expanded"));
+        let sql = format!(
+            "SELECT COUNT(*) FROM cards c \
+             WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010 \
+               AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": true%' \
+                    OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": \\"legal\\"%') \
+               AND NOT ({})",
+            reprint
+        );
+        let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(
+            stale_count,
+            0,
+            "catalog contains {} pre-Black & White Expanded-legal cards without an identical Black & White+ reprint",
+            stale_count
+        );
+    }
+
+    #[test]
+    fn test_reprint_inheritance_and_format_bans_in_isolated_catalog() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
+                hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
+                regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
+                set_name_en TEXT, card_number TEXT, stage TEXT, primary_element TEXT
+            );"
+        ).unwrap();
+
+        let insert = |id: &str, name: &str, mark: &str, date: &str, year: &str,
+                      legalities: &str, set_name: &str, number: &str, rules: &str| {
+            conn.execute(
+                "INSERT INTO cards (
+                    id, name_en, supertype, card_subtype_en, rules_fixed, rules_summary,
+                    attacks_json, ancient_trait_json, hp, types, retreat_cost,
+                    weaknesses_str, resistances_str, regulation_mark, release_date,
+                    release_year, legalities_json, set_name_en, card_number, stage, primary_element
+                ) VALUES (?1, ?2, 'Trainer', 'Item', ?3, '', '', '', '', '', '', '', '', ?4, ?5, ?6, ?7, ?8, ?9, '', '')",
+                rusqlite::params![id, name, rules, mark, date, year, legalities, set_name, number],
+            ).unwrap();
+        };
+
+        insert("std_old", "Example Trainer", "G", "2023-08-01", "2023",
+            r#"{"standard":"Legal"}"#, "Old Set", "001/100", "Draw two cards.");
+        insert("std_current", "Example Trainer", "H", "2024-03-22", "2024",
+            r#"{"standard":"Legal"}"#, "Current Set", "001/100", "Draw two cards.");
+        insert("std_stale", "Stale Trainer", "G", "2023-08-01", "2023",
+            r#"{"standard":"Legal"}"#, "Old Set", "002/100", "Different effect.");
+
+        insert("exp_old", "Classic Item", "", "2009-01-01", "2009",
+            r#"{"expanded":"Legal"}"#, "Diamond & Pearl", "001/100", "Search your deck.");
+        insert("exp_bw", "Classic Item", "D", "2011-11-01", "2011",
+            r#"{"expanded":"Legal"}"#, "Black & White", "001/100", "Search your deck.");
+        insert("exp_stale", "Legacy Only Item", "", "2009-01-01", "2009",
+            r#"{"expanded":"Legal"}"#, "Diamond & Pearl", "002/100", "Different old effect.");
+        insert("exp_forest_banned", "Forest of Giant Plants", "", "2015-08-12", "2015",
+            r#"{"expanded":"Legal"}"#, "Ancient Origins", "74/98", "Once during each player's turn.");
+        insert("exp_forest_reprint", "Forest of Giant Plants", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "Once during each player's turn.");
+        insert("exp_forest_other_effect", "Forest of Giant Plants", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "002/100", "A different card effect.");
+        insert("exp_flapple_other", "Flapple", "D", "2020-08-01", "2020",
+            r#"{"expanded":"Legal"}"#, "Different Set", "001/100", "A different Flapple card effect.");
+
+        insert("glc_duskull_banned", "Duskull", "", "2019-11-01", "2019",
+            r#"{}"#, "Cosmic Eclipse", "83/236", "A duskull ability effect.");
+        insert("glc_duskull_reprint", "Duskull", "H", "2024-01-01", "2024",
+            r#"{}"#, "Different Set", "001/100", "A duskull ability effect.");
+        insert("glc_duskull_other", "Duskull", "H", "2024-01-01", "2024",
+            r#"{}"#, "Different Set", "002/100", "A different Duskull effect.");
+
+        let standard_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("standard"));
+        let mut standard_stmt = conn.prepare(&standard_sql).unwrap();
+        let standard_ids: HashSet<String> = standard_stmt.query_map([], |row| row.get(0)).unwrap()
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
+        assert!(standard_ids.contains("std_old"), "old Standard print should inherit current reprint legality");
+        assert!(standard_ids.contains("std_current"));
+        assert!(!standard_ids.contains("std_stale"), "rotated print without equivalent reprint must be illegal");
+
+        let expanded_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("expanded"));
+        let mut expanded_stmt = conn.prepare(&expanded_sql).unwrap();
+        let expanded_ids: HashSet<String> = expanded_stmt.query_map([], |row| row.get(0)).unwrap()
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
+        assert!(expanded_ids.contains("exp_old"), "pre-BW print should inherit legality from identical BW+ reprint");
+        assert!(expanded_ids.contains("exp_bw"));
+        assert!(!expanded_ids.contains("exp_stale"), "pre-BW card without BW+ reprint must be illegal");
+        assert!(!expanded_ids.contains("exp_forest_banned"), "specific Expanded banned printing must be excluded");
+        assert!(!expanded_ids.contains("exp_forest_reprint"), "functionally identical reprint of a banned card must also be excluded");
+        assert!(expanded_ids.contains("exp_forest_other_effect"), "same name with a different effect must not be banned by name alone");
+        assert!(expanded_ids.contains("exp_flapple_other"), "different Flapple printing must not be banned by name alone");
+
+        let glc_sql = format!("SELECT id FROM cards c WHERE {}", format_deck_where("glc"));
+        let mut glc_stmt = conn.prepare(&glc_sql).unwrap();
+        let glc_ids: HashSet<String> = glc_stmt.query_map([], |row| row.get(0)).unwrap()
+            .collect::<rusqlite::Result<HashSet<_>>>().unwrap();
+        assert!(!glc_ids.contains("glc_duskull_banned"));
+        assert!(!glc_ids.contains("glc_duskull_reprint"), "functionally identical GLC-banned reprint must also be excluded");
+        assert!(glc_ids.contains("glc_duskull_other"), "different Duskull effect must not be banned by name alone");
+    }
+
+    #[test]
+    fn test_db_state_serializes_concurrent_writes_without_losing_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE concurrent_writes (id INTEGER PRIMARY KEY);").unwrap();
+        let state = std::sync::Arc::new(DbState::new(Some(conn)));
+        let mut workers = Vec::new();
+        for worker in 0..8 {
+            let state = std::sync::Arc::clone(&state);
+            workers.push(std::thread::spawn(move || {
+                for n in 0..100 {
+                    let id = worker * 100 + n;
+                    state.with_conn(|conn| {
+                        conn.execute("INSERT INTO concurrent_writes (id) VALUES (?1)", [id])
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    }).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        let count = state.with_conn(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM concurrent_writes", [], |row| row.get::<_, i64>(0))
+                .map_err(|e| e.to_string())
+        }).unwrap();
+        assert_eq!(count, 800);
+    }
+
+    #[test]
+    fn test_wal_allows_concurrent_independent_connections() {
+        let path = std::env::temp_dir().join(format!("cardbase-concurrency-{}.db", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE writes (id INTEGER PRIMARY KEY);").unwrap();
+        drop(conn);
+
+        let mut workers = Vec::new();
+        for worker in 0..8 {
+            let path = path.clone();
+            workers.push(std::thread::spawn(move || {
+                let _lifecycle = db_read_guard().unwrap();
+                let conn = Connection::open(path).unwrap();
+                conn.busy_timeout(Duration::from_secs(5)).unwrap();
+                for n in 0..50 {
+                    let id = worker * 50 + n;
+                    conn.execute("INSERT INTO writes (id) VALUES (?1)", [id]).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+
+        let conn = Connection::open(&path).unwrap();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM writes", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 400);
+        drop(conn);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("db-wal"));
+        let _ = fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn test_db_lifecycle_writer_waits_for_active_reader() {
+        let reader = db_read_guard().unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let _writer = db_write_guard().unwrap();
+            acquired_tx.send(()).unwrap();
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        std::thread::sleep(Duration::from_millis(25));
+        assert!(acquired_rx.try_recv().is_err(), "exclusive lifecycle lock must wait while a reader is active");
+        drop(reader);
+        acquired_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn test_glc_excludes_tournament_prohibited_cards_not_merely_lv_x() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (
+                id TEXT PRIMARY KEY, name_en TEXT, supertype TEXT, card_subtype_en TEXT,
+                rules_fixed TEXT, rules_summary TEXT, attacks_json TEXT, ancient_trait_json TEXT,
+                hp TEXT, types TEXT, retreat_cost TEXT, weaknesses_str TEXT, resistances_str TEXT,
+                regulation_mark TEXT, release_date TEXT, release_year TEXT, legalities_json TEXT,
+                set_name_en TEXT, card_number TEXT, stage TEXT, primary_element TEXT
+            );"
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO cards (
+                id, name_en, supertype, card_subtype_en, rules_fixed, rules_summary,
+                attacks_json, ancient_trait_json, hp, types, retreat_cost,
+                weaknesses_str, resistances_str, regulation_mark, release_date,
+                release_year, legalities_json, set_name_en, card_number, stage, primary_element
+            ) VALUES (
+                'zacian_lvx', 'Zacian LV.X', 'Pokémon', 'LV.X',
+                'This card cannot be used in official tournaments.', '',
+                '', '', '100', '[\"Metal\"]', '', '', '', '', '2023-11-01',
+                '2023', '{}', 'Pokémon TCG Classic', '001', 'LV.X', 'Метал'
+            )",
+            [],
+        ).unwrap();
+
+        let is_rule_box: i64 = conn.query_row(
+            &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = 'zacian_lvx'", RULE_BOX_SQL),
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(is_rule_box, 0, "LV.X is not automatically a Rule Box card");
+
+        let is_tournament_illegal: i64 = conn.query_row(
+            &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = 'zacian_lvx'", TOURNAMENT_ILLEGAL_SQL),
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(is_tournament_illegal, 1);
+
+        let glc_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", format_deck_where("glc"));
+        let count: i64 = conn.query_row(&glc_sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 0, "tournament-prohibited Zacian LV.X must not enter GLC");
     }
 
     #[test]
@@ -2014,7 +2981,11 @@ mod tests {
         let mut f_ability = CardFilter::default();
         f_ability.game_rules = vec!["Покемони зі Здібністю (Ability)".to_string()];
         let ab_cnt = count_matching(&conn, &f_ability);
-        assert!(ab_cnt > 2500, "expected >2500 ability cards, got {}", ab_cnt);
+        assert!(
+            ab_cnt > 2500,
+            "expected >2500 ability cards, got {}",
+            ab_cnt
+        );
 
         let mut f_sup = CardFilter::default();
         f_sup.game_rules = vec!["Тренери: Підтримка (Supporter, 1 за хід)".to_string()];
@@ -2035,6 +3006,37 @@ mod tests {
     #[test]
     fn test_generate_deck_invariants() {
         let conn = test_db_conn();
+        let assert_evolution_prerequisites = |deck: &GeneratedDeckResult| {
+            for entry in deck.entries.iter().filter(|entry| entry.category == "pokemon") {
+                let parent: String = conn.query_row(
+                    "SELECT COALESCE(evolves_from, '') FROM cards WHERE id = ?1",
+                    [&entry.card_id],
+                    |row| row.get(0),
+                ).unwrap();
+                if parent.trim().is_empty() {
+                    continue;
+                }
+                let parent_key = normalized_card_name(&parent);
+                let parent_supertype: String = conn.query_row(
+                    "SELECT COALESCE((SELECT supertype FROM cards WHERE LOWER(REPLACE(TRIM(name_en), 'é', 'e')) = ?1 LIMIT 1), '')",
+                    [&parent_key],
+                    |row| row.get(0),
+                ).unwrap();
+                if parent_supertype.to_lowercase().contains("trainer")
+                    || parent_supertype.to_lowercase().contains("тренер")
+                {
+                    assert!(deck.entries.iter().any(|candidate| candidate.category == "trainer"
+                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        "Restored Pokémon {} is missing fossil prerequisite {}",
+                        entry.name_en, parent);
+                } else {
+                    assert!(deck.entries.iter().any(|candidate| candidate.category == "pokemon"
+                        && normalized_card_name(&candidate.name_en) == parent_key),
+                        "Evolution {} is missing parent Pokémon {}",
+                        entry.name_en, parent);
+                }
+            }
+        };
 
         // Standard 60
         let std_deck = generate_deck_in_conn(
@@ -2050,10 +3052,54 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std_deck.total_cards, 60);
+        assert_evolution_prerequisites(&std_deck);
+        assert!(std_deck.entries.iter().all(|e| {
+            let name = e.name_en.to_lowercase();
+            !name.contains("v-union") && !name.ends_with(" legend")
+        }), "generator must not emit incomplete V-UNION or LEGEND card packages");
         let std_sum: usize = std_deck.entries.iter().map(|e| e.count).sum();
         assert_eq!(std_sum, 60);
+        let mut standard_groups: HashMap<String, usize> = HashMap::new();
+        let mut standard_group_names: HashMap<String, String> = HashMap::new();
         for e in std_deck.entries.iter().filter(|e| e.category != "energy") {
             assert!(e.count <= 4, "Standard copy limit exceeded for {}", e.name_en);
+            let group = deck_copy_group(&e.name_en);
+            let name_key = deck_copy_name_key(&e.name_en);
+            if let Some(chosen) = standard_group_names.get(&group) {
+                assert_eq!(chosen, &name_key, "Standard deck mixed mutually exclusive errata names in {}", group);
+            } else {
+                standard_group_names.insert(group.clone(), name_key);
+            }
+            *standard_groups.entry(group).or_default() += e.count;
+        }
+        for (group, count) in standard_groups {
+            assert!(count <= 4, "Standard errata/name group {} has {} copies", group, count);
+        }
+
+        // Expanded: Black & White onward, current Expanded ban list, 60 cards.
+        let expanded_deck = generate_deck_in_conn(
+            &conn,
+            DeckGenRequest {
+                mode_id: "expanded".to_string(),
+                element: Some("Вогонь".to_string()),
+                year_from: Some(2011),
+                year_to: Some(2026),
+                archetype: Some("balanced".to_string()),
+                prefer_favorites: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(expanded_deck.total_cards, 60);
+        assert_evolution_prerequisites(&expanded_deck);
+        for e in expanded_deck.entries.iter().filter(|e| e.category != "energy") {
+            assert_eq!(e.count <= 4, true, "Expanded copy limit exceeded for {}", e.name_en);
+            let (set_name, number) = conn.query_row(
+                "SELECT COALESCE(set_name_en, ''), COALESCE(card_number, '') FROM cards WHERE id = ?1",
+                [&e.card_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            ).unwrap();
+            assert!(!expanded_banned_card(&e.name_en, &set_name, &number),
+                "Expanded deck included banned print {} {} {}", e.name_en, set_name, number);
         }
 
         // GLC 60 mono-element singleton, 0 Rule Box
@@ -2070,11 +3116,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!(glc_deck.total_cards, 60);
+        assert_evolution_prerequisites(&glc_deck);
+        let mut glc_groups: HashMap<String, usize> = HashMap::new();
+        let mut glc_group_names: HashMap<String, String> = HashMap::new();
         for e in glc_deck.entries.iter().filter(|e| e.category != "energy") {
             assert_eq!(e.count, 1, "GLC must be singleton for {}", e.name_en);
-            if e.category == "pokemon" {
-                assert_eq!(e.element, "Вода", "GLC must be mono-element: {}", e.name_en);
+            let group = deck_copy_group(&e.name_en);
+            let name_key = deck_copy_name_key(&e.name_en);
+            if let Some(chosen) = glc_group_names.get(&group) {
+                assert_eq!(chosen, &name_key, "GLC deck mixed mutually exclusive errata names in {}", group);
+            } else {
+                glc_group_names.insert(group.clone(), name_key);
             }
+            *glc_groups.entry(group).or_default() += e.count;
+            let (set_name, number, release_date, primary, types) = conn.query_row(
+                "SELECT COALESCE(set_name_en, ''), COALESCE(card_number, ''), COALESCE(release_date, ''), COALESCE(primary_element, ''), COALESCE(types, '') FROM cards WHERE id = ?1",
+                [&e.card_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?)),
+            ).unwrap();
+            assert!(!glc_banned_card(&e.name_en, &set_name, &number, &release_date),
+                "GLC deck included banned print {} {} {}", e.name_en, set_name, number);
+            let is_rule_box: i64 = conn.query_row(
+                &format!("SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM cards WHERE id = ?1", RULE_BOX_SQL),
+                [&e.card_id],
+                |row| row.get(0),
+            ).unwrap();
+            assert_eq!(is_rule_box, 0, "GLC deck included Rule Box card {}", e.name_en);
+            if e.category == "pokemon" {
+                let type_data = format!("{} {}", primary, types).to_lowercase();
+                assert!(type_data.contains("вода") || type_data.contains("water"),
+                    "GLC Pokémon must match Water type: {} ({})", e.name_en, type_data);
+            }
+        }
+        for (group, count) in glc_groups {
+            assert!(count <= 1, "GLC errata/name group {} has {} copies", group, count);
         }
 
         // Pre-release 40
@@ -2152,17 +3227,29 @@ mod tests {
     #[test]
     fn test_tcgdex_fallback_candidates_and_mime() {
         let me1 = offline_cache::build_tcgdex_image_candidates("me1", "1");
-        assert!(me1.iter().any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp"));
+        assert!(
+            me1.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/me/me01/001/high.webp")
+        );
         let sv85 = offline_cache::build_tcgdex_image_candidates("sv8pt5", "15");
-        assert!(sv85.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp"));
+        assert!(
+            sv85.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp")
+        );
         let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
-        assert!(rsv.iter().any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp"));
+        assert!(
+            rsv.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp")
+        );
 
         assert!(offline_cache::is_no_scan_set("me55c"));
         assert!(offline_cache::is_no_scan_set("mcd14"));
         assert!(offline_cache::build_tcgdex_image_candidates("me55c", "1").is_empty());
         let me55 = offline_cache::build_tcgdex_image_candidates("me55", "1");
-        assert_eq!(me55.first().map(String::as_str), Some("https://assets.tcgdex.net/en/me/30th/001/high.webp"));
+        assert_eq!(
+            me55.first().map(String::as_str),
+            Some("https://assets.tcgdex.net/en/me/30th/001/high.webp")
+        );
         assert_eq!(
             resolve_card_image("me3-1", None).as_deref(),
             Some("https://assets.tcgdex.net/en/me/me03/001/high.webp")
@@ -2178,8 +3265,17 @@ mod tests {
                 .unwrap_or(false)
         );
 
-        assert_eq!(offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp");
-        assert_eq!(offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
-        assert_eq!(offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]), "image/png");
+        assert_eq!(
+            offline_cache::detect_image_mime(b"RIFF\x00\x00\x00\x00WEBP"),
+            "image/webp"
+        );
+        assert_eq!(
+            offline_cache::detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            "image/jpeg"
+        );
+        assert_eq!(
+            offline_cache::detect_image_mime(&[0x89, 0x50, 0x4E, 0x47]),
+            "image/png"
+        );
     }
 }
