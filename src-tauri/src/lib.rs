@@ -828,11 +828,12 @@ fn build_filter_where(filter: &CardFilter) -> (String, Vec<SqlValue>) {
     if !filter.elements.is_empty() {
         let mut element_clauses = Vec::new();
         for element in &filter.elements {
-            element_clauses.push("(COALESCE(c.primary_element, '') = ? OR LOWER(COALESCE(c.types, '')) LIKE ? OR LOWER(COALESCE(c.types, '')) LIKE ?)");
+            element_clauses.push("(LOWER(TRIM(COALESCE(c.primary_element, ''))) = LOWER(?) OR LOWER(TRIM(COALESCE(c.primary_element, ''))) = LOWER(?) OR LOWER(COALESCE(c.types, '')) LIKE ? OR LOWER(COALESCE(c.types, '')) LIKE ?)");
             let display_element = element_ukrainian_name(element);
-            params.push(SqlValue::Text(display_element.clone()));
             let type_name = element_english_name(element)
                 .unwrap_or_else(|| normalized_card_name(element));
+            params.push(SqlValue::Text(display_element.clone()));
+            params.push(SqlValue::Text(type_name.to_lowercase()));
             params.push(SqlValue::Text(format!("%{}%", type_name.to_lowercase())));
             params.push(SqlValue::Text(format!("%{}%", normalized_card_name(&display_element))));
         }
@@ -1524,6 +1525,7 @@ fn generate_deck_in_conn(
         .ok_or_else(|| format!("Невідомий тип Pokémon: {}", chosen_elem))?;
     let elem_params = vec![
         SqlValue::Text(element_ukrainian_name(&chosen_elem)),
+        SqlValue::Text(element_en.to_lowercase()),
         SqlValue::Text(format!("%{}%", element_en.to_lowercase())),
         SqlValue::Text(format!("%{}%", normalized_card_name(&element_ukrainian_name(&chosen_elem)))),
     ];
@@ -1744,10 +1746,10 @@ fn generate_deck_in_conn(
         };
 
     // 1. Pokémon: primary type OR a printed dual type may match the selected GLC type.
-    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage IN ('Базова стадія', 'Basic') OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
-    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Stage 1')";
-    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'Stage 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'Mega Evolution')";
-    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?)";
+    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage IN ('Базова стадія', 'Basic') OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
+    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Stage 1')";
+    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'Stage 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'Mega Evolution')";
+    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(TRIM(COALESCE(primary_element, ''))) = LOWER(?) OR LOWER(COALESCE(types, '')) LIKE ? OR LOWER(COALESCE(types, '')) LIKE ?)";
     let basic_target = if archetype == "aggro" {
         (target_poke * 2) / 3
     } else {
