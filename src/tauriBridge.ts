@@ -318,22 +318,25 @@ function deckCopyGroup(name: unknown): string {
   return "name:" + normalized;
 }
 
-function sameFunctionalCardText(a: any, b: any): boolean {
-  if (normalizedCardName(a?.name_en) !== normalizedCardName(b?.name_en)) return false;
-  if (normalizedCardName(a?.supertype) !== normalizedCardName(b?.supertype)) return false;
-  const rulesA = (String(a?.rules_fixed || "").trim() || String(a?.rules_summary || "").trim()).replace(/\s+/g, " ").toLowerCase();
-  const rulesB = (String(b?.rules_fixed || "").trim() || String(b?.rules_summary || "").trim()).replace(/\s+/g, " ").toLowerCase();
-  if (rulesA !== rulesB) return false;
+function functionalCardSignature(c: any): string | null {
+  const name = normalizedCardName(c?.name_en);
+  const supertype = normalizedCardName(c?.supertype);
+  if (!name || !supertype) return null;
+  const rules = (String(c?.rules_fixed || "").trim() || String(c?.rules_summary || "").trim())
+    .replace(/\s+/g, " ").toLowerCase();
   const fields = ["card_subtype_en", "attacks_json", "ancient_trait_json", "hp", "types",
     "retreat_cost", "weaknesses_str", "resistances_str"];
-  let hasComparableText = Boolean(rulesA);
-  for (const field of fields) {
-    const av = String(a?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    const bv = String(b?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (field !== "card_subtype_en" && (av || bv)) hasComparableText = true;
-    if (av !== bv) return false;
-  }
-  return hasComparableText || normalizedCardName(a?.supertype) === "energy";
+  const values = fields.map((field) => String(c?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase());
+  const hasComparableText = Boolean(rules) ||
+    fields.some((field, i) => field !== "card_subtype_en" && Boolean(values[i])) ||
+    supertype === "energy";
+  if (!hasComparableText) return null;
+  return JSON.stringify([name, supertype, rules, ...values]);
+}
+
+function sameFunctionalCardText(a: any, b: any): boolean {
+  const sigA = functionalCardSignature(a);
+  return sigA !== null && sigA === functionalCardSignature(b);
 }
 
 function cardSetName(c: any): string {
@@ -407,27 +410,62 @@ function isGlcPoolPrint(c: any): boolean {
   return getCardYear(c) >= 2011 && !isGlcBannedCard(c) && !isRuleBoxCard(c);
 }
 
+type FormatLegalityIndex = { legal: Set<string>; banned: Set<string> };
+const formatLegalityCache = new WeakMap<any[], Map<string, FormatLegalityIndex>>();
+
+function hasLegalFormatPrint(card: any, format: "standard" | "expanded" | "glc"): boolean {
+  if (format === "glc") return isGlcPoolPrint(card);
+  if (format === "expanded" && isExpandedBannedCard(card)) return false;
+  const legalities = safeParseJson<Record<string, any>>(card?.legalities_json, {});
+  if (String(legalities?.[format] || "").toLowerCase() === "banned") return false;
+  const mark = String(card?.regulation_mark || "").trim().toUpperCase();
+  const marks = format === "standard" ? STANDARD_REGULATION_MARKS : EXPANDED_REGULATION_MARKS;
+  if (mark && mark !== "NONE" && mark !== "NULL") return marks.has(mark);
+  if (format === "expanded" && getCardYear(card) < 2011) return false;
+  if (format === "standard" && getCardYear(card) < 2024) return false;
+  return isLegalityAllowed(card, format);
+}
+
+function getFormatLegalityIndex(allCards: any[], format: "standard" | "expanded" | "glc"): FormatLegalityIndex {
+  let byFormat = formatLegalityCache.get(allCards);
+  if (!byFormat) {
+    byFormat = new Map<string, FormatLegalityIndex>();
+    formatLegalityCache.set(allCards, byFormat);
+  }
+  const cached = byFormat.get(format);
+  if (cached) return cached;
+
+  const legal = new Set<string>();
+  const banned = new Set<string>();
+  for (const card of allCards) {
+    const signature = functionalCardSignature(card);
+    if (!signature) continue;
+    if (format === "glc") {
+      if (isGlcBannedCard(card)) banned.add(signature);
+      else if (isGlcPoolPrint(card)) legal.add(signature);
+    } else if (format === "expanded") {
+      if (isExpandedBannedCard(card)) banned.add(signature);
+      else if (hasLegalFormatPrint(card, format)) legal.add(signature);
+    } else if (hasLegalFormatPrint(card, format)) {
+      legal.add(signature);
+    }
+  }
+  const index = { legal, banned };
+  byFormat.set(format, index);
+  return index;
+}
+
 function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards: any[]): boolean {
+  const signature = functionalCardSignature(c);
+  const index = getFormatLegalityIndex(allCards, format);
   if (format === "glc") {
     if (isGlcBannedCard(c) || isRuleBoxCard(c)) return false;
-    if (allCards.some((other) => isGlcBannedCard(other) && sameFunctionalCardText(c, other))) return false;
-    return isGlcPoolPrint(c) || allCards.some((other) => isGlcPoolPrint(other) && sameFunctionalCardText(c, other));
+    if (signature && index.banned.has(signature)) return false;
+    return isGlcPoolPrint(c) || Boolean(signature && index.legal.has(signature));
   }
-  if (format === "expanded" && (isExpandedBannedCard(c) ||
-      allCards.some((other) => isExpandedBannedCard(other) && sameFunctionalCardText(c, other)))) return false;
-  const marks = format === "standard" ? STANDARD_REGULATION_MARKS : EXPANDED_REGULATION_MARKS;
-  const hasLegalPrint = (card: any): boolean => {
-    if (format === "expanded" && isExpandedBannedCard(card)) return false;
-    const legalities = safeParseJson<Record<string, any>>(card?.legalities_json, {});
-    if (String(legalities?.[format] || "").toLowerCase() === "banned") return false;
-    const mark = String(card?.regulation_mark || "").trim().toUpperCase();
-    if (mark && mark !== "NONE" && mark !== "NULL") return marks.has(mark);
-    if (format === "expanded" && getCardYear(card) < 2011) return false;
-    if (format === "standard" && getCardYear(card) < 2024) return false;
-    return isLegalityAllowed(card, format);
-  };
-  if (hasLegalPrint(c)) return true;
-  return allCards.some((other) => hasLegalPrint(other) && sameFunctionalCardText(c, other));
+  if (format === "expanded" && isExpandedBannedCard(c)) return false;
+  if (signature && index.banned.has(signature)) return false;
+  return hasLegalFormatPrint(c, format) || Boolean(signature && index.legal.has(signature));
 }
 
 function canonicalElement(value: unknown): string {
