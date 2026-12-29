@@ -1077,12 +1077,12 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
 
 fn format_legal_print_sql(mode: &str) -> String {
     match mode {
-        "standard" => "( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' )".to_string(),
+        "standard" => "( ((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2024 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"standard\": \"banned\"%' )".to_string(),
         "expanded" => format!(
-            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}))",
+            "((((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('','NONE','NULL') AND CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%'))) AND LOWER(COALESCE(legalities_json, '')) NOT LIKE '%\"expanded\": \"banned\"%' AND NOT ({}))",
             EXPANDED_BAN_SQL
         ),
-        "glc" => format!("(CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
+        "glc" => format!("(CAST(COALESCE(NULLIF(SUBSTR(COALESCE(release_date, ''), 1, 4), ''), release_year, '0') AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
         _ => "1=1".to_string(),
     }
 }
