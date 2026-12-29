@@ -1084,9 +1084,10 @@ export function buildWebDeck(
     const source = preferred.length ? preferred : matches;
     return source[Math.floor(Math.random() * source.length)];
   };
-  // Basic Energy remains legal regardless of the selected Pokémon/Trainer year window.
-  // Keep the format legality check, but draw energy from formatPool rather than commonPool.
-  const primaryEnergy = pickBasicEnergy(formatPool, exactBasicRegex) || pickBasicEnergy(formatPool, anyBasicRegex);
+  // Basic Energy is legal in every constructed format and is exempt from rotation/year filters.
+  // Match the exact Basic Energy names; do not apply card-print legality metadata to energy.
+  const basicEnergyPool = cards.filter((card) => isBasicEnergyCard(card));
+  const primaryEnergy = pickBasicEnergy(basicEnergyPool, exactBasicRegex) || pickBasicEnergy(basicEnergyPool, anyBasicRegex);
   if (!primaryEnergy && energyNeed > 0) {
     throw new Error("У вибраному форматі немає легальної базової Енергії");
   }
