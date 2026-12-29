@@ -2086,6 +2086,7 @@ mod commands {
         let legalities = vec![
             "Standard (Стандарт)".to_string(),
             "Expanded (Розширений)".to_string(),
+            "GLC (Gym Leader Challenge)".to_string(),
             "Unlimited (Без обмежень)".to_string(),
         ];
         let game_rules = vec![
@@ -2568,6 +2569,19 @@ mod tests {
         let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", where_sql);
         conn.query_row(&sql, params_from_iter(params), |r| r.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn test_all_pokemon_types_have_filter_labels() {
+        let labels = [
+            ("Fire", "Вогонь"), ("Water", "Вода"), ("Grass", "Трава"),
+            ("Lightning", "Електрика"), ("Psychic", "Психіка"), ("Fighting", "Бойовий"),
+            ("Darkness", "Темрява"), ("Metal", "Метал"), ("Fairy", "Фея"),
+            ("Dragon", "Дракон"), ("Colorless", "Безбарвний"),
+        ];
+        for (english, ukrainian) in labels {
+            assert_eq!(element_ukrainian_name(english), ukrainian);
+        }
     }
 
     #[test]
