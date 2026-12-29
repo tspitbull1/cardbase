@@ -418,6 +418,8 @@ function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards
   const marks = format === "standard" ? STANDARD_REGULATION_MARKS : EXPANDED_REGULATION_MARKS;
   const hasLegalPrint = (card: any): boolean => {
     if (format === "expanded" && isExpandedBannedCard(card)) return false;
+    const legalities = safeParseJson<Record<string, any>>(card?.legalities_json, {});
+    if (String(legalities?.[format] || "").toLowerCase() === "banned") return false;
     const mark = String(card?.regulation_mark || "").trim().toUpperCase();
     if (mark && mark !== "NONE" && mark !== "NULL") return marks.has(mark);
     if (format === "expanded" && getCardYear(card) < 2011) return false;
@@ -458,7 +460,6 @@ function isRuleBoxCard(c: any): boolean {
   const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
   const subEn = String(c.card_subtype_en || "").trim().toLowerCase();
   const stage = String(c.stage || "").trim().toLowerCase();
-  const rules = String(c.rules_summary || "").toLowerCase();
 
   if (
     nameEn.endsWith(" ex") ||
@@ -505,8 +506,6 @@ function isRuleBoxCard(c: any): boolean {
     return true;
   }
 
-  if (rules.includes("ace spec") || rules.includes("prism star")) return true;
-
   return false;
 }
 
@@ -527,7 +526,8 @@ function isMultiPrizeCard(c: any): boolean {
     ["ex", "gx", "v", "vmax", "vstar", "mega", "tag team"].includes(subUa) ||
     stage.includes("vmax") ||
     stage.includes("vstar") ||
-    stage.includes("v-union")
+    stage.includes("v-union") ||
+    stage.includes("legend")
   );
 }
 
@@ -535,8 +535,6 @@ function isOnePerDeckFlags(c: any): { isRadiant: boolean; isAceSpec: boolean; is
   const nameEn = String(c.name_en || "").trim().toLowerCase();
   const subEn = String(c.card_subtype_en || "").trim().toLowerCase();
   const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
-  const rules = String(c.rules_summary || "").toLowerCase();
-
   const isRadiant = isPokemonCard(c) && nameEn.startsWith("radiant ");
   const isAceSpec = subEn.includes("ace spec") || subUa.includes("ace spec") || nameEn.includes("ace spec");
   const isPrism = subEn.includes("prism star") || nameEn.includes("◇") || nameEn.includes("prism star");
@@ -1076,7 +1074,7 @@ export async function invoke<T = any>(cmd: string, args: Record<string, any> = {
       if (!q && !filter) return [] as unknown as T;
 
       let matched = cards.filter((c) => {
-        if (filter && !matchesFilter(c, filter, favs)) return false;
+        if (filter && !matchesFilter(c, filter, favs, cards)) return false;
         if (!q) return true;
         const ua = String(c.name_uk || c.name_ua || "").toLowerCase();
         const en = String(c.name_en || "").toLowerCase();
