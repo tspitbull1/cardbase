@@ -1210,7 +1210,7 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
     match name.as_str() {
         "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
         "dimension valley" => set_name.contains("phantom forces") && is_num("93"),
-        "double colorless energy" => true
+        "double colorless energy" => true,
         "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
         "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
         "hiker" => {
@@ -2796,12 +2796,12 @@ mod tests {
         let legal_print = format_legal_print_sql("standard");
         let reprint = reprint_equivalent_sql(&legal_print);
         let stale_where = format!(
-            "((UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('A','B','C','D','E','F','G')) OR \
-              (UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('','NONE','NULL') AND \
-               CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) < 2024)) \
-             AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": true%' \
-                  OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": \"legal\"%') \
-             AND NOT ({}) AND NOT ({})",
+            r#"((UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('A','B','C','D','E','F','G')) OR
+               (UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('','NONE','NULL') AND
+                CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) < 2024))
+              AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%"standard": true%'
+                   OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%"standard": "legal"%')
+              AND NOT ({}) AND NOT ({})"#,
             reprint,
             TOURNAMENT_ILLEGAL_SQL
         );
@@ -2826,11 +2826,11 @@ mod tests {
         let conn = test_db_conn();
         let reprint = reprint_equivalent_sql(&format_legal_print_sql("expanded"));
         let sql = format!(
-            "SELECT COUNT(*) FROM cards c \
-             WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010 \
-               AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": true%' \
-                    OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\\"expanded\\": \\"legal\\"%') \
-               AND NOT ({}) AND NOT ({})",
+            r#"SELECT COUNT(*) FROM cards c
+               WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010
+                 AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%"expanded": true%'
+                      OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%"expanded": "legal"%')
+                 AND NOT ({}) AND NOT ({})"#,
             reprint,
             TOURNAMENT_ILLEGAL_SQL
         );
