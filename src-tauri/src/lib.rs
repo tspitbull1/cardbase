@@ -3132,7 +3132,9 @@ mod tests {
                       OR LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"expanded":"legal"%')
                  AND NOT ({}) AND NOT ({})
                  AND ({})"#,
-            reprint, TOURNAMENT_ILLEGAL_SQL, format_deck_where("expanded")
+            reprint,
+            TOURNAMENT_ILLEGAL_SQL,
+            format_deck_where("expanded")
         );
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
         assert_eq!(
@@ -3779,9 +3781,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std_deck.total_cards, 60);
-        assert_eq!(std_deck.energy_count, 14, "balanced Standard deck should fill its remaining slots with Basic Energy");
-        assert!(std_deck.entries.iter().any(|entry| entry.category == "energy" && entry.count == 14),
-            "Basic Energy must be selectable even when its printing predates the Pokémon/Trainer year filter");
+        assert_eq!(
+            std_deck.energy_count, 14,
+            "balanced Standard deck should fill its remaining slots with Basic Energy"
+        );
+        assert!(
+            std_deck
+                .entries
+                .iter()
+                .any(|entry| entry.category == "energy" && entry.count == 14),
+            "Basic Energy must be selectable even when its printing predates the Pokémon/Trainer year filter"
+        );
         assert_evolution_prerequisites(&std_deck);
         assert!(
             std_deck.entries.iter().all(|e| {
