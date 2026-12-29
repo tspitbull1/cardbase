@@ -3209,7 +3209,8 @@ mod tests {
         conn.execute(
             "UPDATE cards SET card_subtype_en = 'Pokémon Tool' WHERE id = 'tool_current'",
             [],
-        ).unwrap();
+        )
+        .unwrap();
 
         // The Tournament Handbook explicitly treats these two Copycat wordings as equivalent.
         insert(
