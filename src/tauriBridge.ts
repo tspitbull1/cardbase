@@ -846,6 +846,7 @@ export function buildWebDeck(
   const entries: DeckEntry[] = [];
   const nameCounts = new Map<string, number>();
   const groupCounts = new Map<string, number>();
+  const selectedPokemonNames = new Set<string>();
   let aceSpecUsed = false;
   let radiantUsed = false;
   const prismUsed = new Set<string>();
@@ -862,8 +863,15 @@ export function buildWebDeck(
 
     for (const c of ordered) {
       if (added >= needed) break;
-      const normName = String(c.name_en || c.name_uk || "").trim().toLowerCase();
+      const normName = normalizedCardName(c.name_en || c.name_uk || "");
       if (!normName) continue;
+      if (category === "pokemon") {
+        const stage = String(c.stage || "").trim().toLowerCase();
+        const parent = normalizedCardName(c.evolves_from || "");
+        const isEvolution = ["стадія 1", "стадія 2", "vmax", "vstar", "мега-еволюція (mega)"].includes(stage);
+        if (isEvolution && !parent) continue;
+        if (parent && !selectedPokemonNames.has(parent)) continue;
+      }
 
       const flags = isOnePerDeckFlags(c);
       if (flags.isRadiant && radiantUsed) continue;
@@ -888,6 +896,11 @@ export function buildWebDeck(
 
       nameCounts.set(normName, curCnt + take);
       groupCounts.set(group, groupCount + take);
+      if (category === "pokemon") {
+        selectedPokemonNames.add(normName);
+        const localName = normalizedCardName(c.name_uk || c.name_ua || "");
+        if (localName) selectedPokemonNames.add(localName);
+      }
 
       const existing = entries.find((e) => e.card_id === c.id);
       if (existing) {
@@ -939,17 +952,23 @@ export function buildWebDeck(
     (c) => isPokemonCard(c) && cardHasElement(c, chosenElem)
   );
   const basicPool = elemPokemon.filter(isBasicStage);
-  const evoPool = elemPokemon.filter((c) => evoStages.has(c.stage));
+  const stage1Pool = elemPokemon.filter((c) => c.stage === "Стадія 1");
+  const advancedPool = elemPokemon.filter((c) => evoStages.has(c.stage) && c.stage !== "Стадія 1");
 
   let pokeAdded = addCardsFromPool(basicPool, basicTarget, "pokemon", copiesPoke);
   if (pokeAdded < targetPoke) {
-    pokeAdded += addCardsFromPool(evoPool, targetPoke - pokeAdded, "pokemon", copiesPoke);
+    pokeAdded += addCardsFromPool(stage1Pool, targetPoke - pokeAdded, "pokemon", copiesPoke);
+  }
+  if (pokeAdded < targetPoke) {
+    pokeAdded += addCardsFromPool(advancedPool, targetPoke - pokeAdded, "pokemon", copiesPoke);
   }
   if (pokeAdded < targetPoke) {
     pokeAdded += addCardsFromPool(elemPokemon, targetPoke - pokeAdded, "pokemon", copiesPoke);
   }
-  // Усі Pokémon мають залишатися в межах вибраного формату, типу та року.
-  // Не підміняємо фільтри прихованим fallback на ширший пул.
+  // Усі Pokémon залишаються в межах формату, типу та року, а еволюції мають наявного попередника.
+  if (pokeAdded !== targetPoke) {
+    throw new Error(`Недостатньо легальних Pokémon обраного типу: ${pokeAdded}/${targetPoke}. Змініть тип або послабте фільтри року.`);
+  }
 
   // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ (Supporter, Item, Tool, Stadium)
   const copiesTrainer = isGlc ? 1 : 2;
@@ -978,6 +997,9 @@ export function buildWebDeck(
     );
   }
   // Фільтри року та формату суворі: генератор не додає картки з іншого пулу.
+  if (trAdded !== targetTrainer) {
+    throw new Error(`Недостатньо легальних карт Тренерів: ${trAdded}/${targetTrainer}. Послабте фільтри року.`);
+  }
 
   // 3. ДОБИРАЄМО БАЗОВУ ЕНЕРГІЮ (рівно до 60 або 40 карток — базові Енергії без ліміту 4 копій)
   const energyNeed = Math.max(0, targetTotal - (pokeAdded + trAdded));
