@@ -3024,8 +3024,8 @@ mod tests {
             ) VALUES (
                 'zacian_lvx', 'Zacian LV.X', 'Pokémon', 'LV.X',
                 'This card cannot be used in official tournaments.', '',
-                '', '', '100', '[\"Metal\"]', '', '', '', '', '2023-11-01',
-                '2023', '{}', 'Pokémon TCG Classic', '001', 'LV.X', 'Метал'
+                '', '', '100', '[\"Metal\"]', '', '', 'H', '2023-11-01',
+                '2023', '{\"standard\":\"Legal\",\"expanded\":\"Legal\"}', 'Pokémon TCG Classic', '001', 'LV.X', 'Метал'
             )",
             [],
         ).unwrap();
@@ -3047,6 +3047,11 @@ mod tests {
         let glc_sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", format_deck_where("glc"));
         let count: i64 = conn.query_row(&glc_sql, [], |row| row.get(0)).unwrap();
         assert_eq!(count, 0, "tournament-prohibited Zacian LV.X must not enter GLC");
+        for format in ["standard", "expanded"] {
+            let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", format_deck_where(format));
+            let count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+            assert_eq!(count, 0, "tournament-prohibited card must not enter {}", format);
+        }
     }
 
     #[test]
