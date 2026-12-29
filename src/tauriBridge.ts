@@ -1045,7 +1045,7 @@ export function buildWebDeck(
     pokeAdded += addCardsFromPool(colorlessPool, targetPoke - pokeAdded, "pokemon", copiesPoke);
   }
   if (pokeAdded !== targetPoke) {
-    throw new Error(\`Недостатньо легальних Pokémon обраного типу: \${pokeAdded}/\${targetPoke}. Змініть тип або послабте фільтри року.\`);
+    throw new Error(`Недостатньо легальних Pokémon обраного типу: ${pokeAdded}/${targetPoke}. Змініть тип або послабте фільтри року.`);
   }
 
   const copiesTrainer = isGlc ? 1 : 2;
@@ -1054,7 +1054,7 @@ export function buildWebDeck(
   trAdded += addCardsFromPool(commonTrainers.filter((c) => !isSupporterTrainer(c)), itemNeed, "trainer", copiesTrainer);
   if (trAdded < targetTrainer) trAdded += addCardsFromPool(commonTrainers, targetTrainer - trAdded, "trainer", copiesTrainer);
   if (trAdded !== targetTrainer) {
-    throw new Error(\`Недостатньо легальних карт Тренерів: \${trAdded}/\${targetTrainer}. Послабте фільтри року.\`);
+    throw new Error(`Недостатньо легальних карт Тренерів: ${trAdded}/${targetTrainer}. Послабте фільтри року.`);
   }
 
   for (const requiredName of requiredTrainerNames) {
@@ -1069,7 +1069,7 @@ export function buildWebDeck(
     "психіка": "psychic", "бій": "fighting", "темрява": "darkness", "метал": "metal", "фея": "fairy",
   };
   const elemEn = elemToEn[canonicalElement(chosenElem)];
-  const exactBasicRegex = elemEn ? new RegExp(\`^(basic\\\\s+)?\${elemEn}\\\\s+energy$\`, "i") : /$a/;
+  const exactBasicRegex = elemEn ? new RegExp(`^(basic\\\\s+)?${elemEn}\\\\s+energy$`, "i") : /$a/;
   const anyBasicRegex = /^(basic\s+)?(fire|water|grass|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
   const pickBasicEnergy = (pool: any[], regex: RegExp): any | null => {
     const matches = pool.filter((card) => isBasicEnergyCard(card) && regex.test(String(card.name_en || "").trim()));
@@ -1096,7 +1096,7 @@ export function buildWebDeck(
   }
 
   const totalCards = pokeAdded + trAdded + energyNeed;
-  if (totalCards !== targetTotal) throw new Error(\`Не вдалося зібрати повну колоду: \${totalCards}/\${targetTotal}.\`);
+  if (totalCards !== targetTotal) throw new Error(`Не вдалося зібрати повну колоду: ${totalCards}/${targetTotal}.`);
   return {
     mode_id: mode,
     total_cards: totalCards,
