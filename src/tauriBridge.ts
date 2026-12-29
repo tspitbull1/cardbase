@@ -850,16 +850,19 @@ export function buildWebDeck(
     targetTrainer = 30;
   }
 
-  const forbidRuleBox = isGlc || archetype === "no_rulebox" || mode === "prerelease";
+  const forbidRuleBox = isGlc || archetype === "no_rulebox";
   const yearFrom = req.year_from && req.year_from > 1990 ? Number(req.year_from) : null;
   const yearTo = req.year_to && req.year_to > 1990 ? Number(req.year_to) : null;
   if (yearFrom && yearTo && yearFrom > yearTo) throw new Error("Початковий рік не може бути більшим за кінцевий");
 
   const matchesFormat = (c: any): boolean => {
-    if (mode === "standard") return isFormatLegal(c, "standard", cards);
-    if (mode === "expanded") return isFormatLegal(c, "expanded", cards);
-    if (mode === "glc") return isFormatLegal(c, "glc", cards);
-    if (mode === "prerelease") return isLegalityAllowed(c, "standard") && !isRuleBoxCard(c);
+    let legal = true;
+    if (mode === "standard") legal = isFormatLegal(c, "standard", cards);
+    else if (mode === "expanded") legal = isFormatLegal(c, "expanded", cards);
+    else if (mode === "glc") legal = isFormatLegal(c, "glc", cards);
+    else if (mode === "prerelease") legal = isLegalityAllowed(c, "standard");
+    if (!legal) return false;
+    if (forbidRuleBox && !isGlc && isRuleBoxCard(c)) return false;
     return true;
   };
   const matchesYear = (c: any): boolean => {
