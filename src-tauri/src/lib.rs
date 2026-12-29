@@ -1300,6 +1300,62 @@ fn format_deck_where(mode: &str) -> String {
     }
 }
 
+fn element_ukrainian_name(element: &str) -> String {
+    match normalized_card_name(element).as_str() {
+        "fire" | "вогонь" => "Вогонь".to_string(),
+        "water" | "вода" => "Вода".to_string(),
+        "grass" | "трава" => "Трава".to_string(),
+        "lightning" | "electric" | "електрика" => "Електрика".to_string(),
+        "psychic" | "психіка" => "Психіка".to_string(),
+        "fighting" | "бойовий" => "Бойовий".to_string(),
+        "darkness" | "темрява" => "Темрява".to_string(),
+        "metal" | "метал" => "Метал".to_string(),
+        "fairy" | "фея" => "Фея".to_string(),
+        "dragon" | "дракон" => "Дракон".to_string(),
+        "colorless" | "безбарвний" => "Безбарвний".to_string(),
+        _ => element.trim().to_string(),
+    }
+}
+
+fn distinct_card_elements(conn: &Connection) -> Vec<String> {
+    let mut elements: HashSet<String> = HashSet::new();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT COALESCE(primary_element, ''), COALESCE(types, '') FROM cards \
+         WHERE supertype IN ('Покемон', 'Pokémon')"
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) else {
+        return Vec::new();
+    };
+    for row in rows.flatten() {
+        let (primary, types_json) = row;
+        if !primary.trim().is_empty() {
+            elements.insert(element_ukrainian_name(&primary));
+        }
+        if let Ok(serde_json::Value::Array(values)) = serde_json::from_str::<serde_json::Value>(&types_json) {
+            for value in values {
+                let found = if let Some(text) = value.as_str() {
+                    Some(text.to_string())
+                } else if let Some(object) = value.as_object() {
+                    object.get("type").or_else(|| object.get("name")).or_else(|| object.get("element"))
+                        .and_then(|item| item.as_str()).map(str::to_string)
+                } else {
+                    None
+                };
+                if let Some(element) = found.filter(|element| !element.trim().is_empty()) {
+                    elements.insert(element_ukrainian_name(&element));
+                }
+            }
+        }
+    }
+    let mut result: Vec<String> = elements.into_iter().collect();
+    result.sort();
+    result
+}
+
 fn element_english_name(element: &str) -> Option<&'static str> {
     match normalized_card_name(element).as_str() {
         "вогонь" | "fire" => Some("fire"),
@@ -2003,10 +2059,7 @@ mod commands {
             &conn,
             "SELECT DISTINCT COALESCE(card_subtype_ua, card_subtype_en) FROM cards WHERE card_subtype_ua IS NOT NULL ORDER BY 1 ASC",
         );
-        let elements = distinct_strings(
-            &conn,
-            "SELECT DISTINCT primary_element FROM cards WHERE primary_element IS NOT NULL ORDER BY 1 ASC",
-        );
+        let elements = distinct_card_elements(&conn);
         let rarities = distinct_strings(
             &conn,
             "SELECT DISTINCT rarity_name FROM cards WHERE rarity_name IS NOT NULL ORDER BY 1 ASC",
