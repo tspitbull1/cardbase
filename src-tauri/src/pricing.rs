@@ -43,7 +43,8 @@ fn ensure_pricing_meta(conn: &Connection) -> Result<(), String> {
         );
         INSERT OR IGNORE INTO app_pricing_meta (id, last_sync_ts, usd_uah, eur_uah, last_set_cursor)
         VALUES (1, 0, 41.5, 45.0, 0);",
-    ).map_err(|e| e.to_string())
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
@@ -51,13 +52,15 @@ fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
     let last_sync: u64 = {
         let _lifecycle = crate::db_read_guard()?;
         let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
-        conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
         ensure_pricing_meta(&conn)?;
         conn.query_row(
             "SELECT last_sync_ts FROM app_pricing_meta WHERE id = 1",
             [],
             |row| row.get(0),
-        ).map_err(|e| e.to_string())?
+        )
+        .map_err(|e| e.to_string())?
     };
 
     let now = current_unix_ts();
@@ -78,9 +81,11 @@ fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
     // Keep the shared lifecycle lock through the short write transaction so replacement waits.
     let _lifecycle = crate::db_read_guard()?;
     let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
-    conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    conn.busy_timeout(Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     ensure_pricing_meta(&conn)?;
-    conn.execute_batch("BEGIN IMMEDIATE;").map_err(|e| e.to_string())?;
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| e.to_string())?;
 
     let update_res = (|| -> Result<(), rusqlite::Error> {
         conn.execute(
