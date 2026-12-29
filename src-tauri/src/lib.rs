@@ -1437,9 +1437,9 @@ fn generate_deck_in_conn(
         };
 
     // 1. Pokémon: primary type OR a printed dual type may match the selected GLC type.
-    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
-    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage = 'Стадія 1'";
-    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
+    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage IN ('Базова стадія', 'Basic') OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
+    let stage1_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Stage 1')";
+    let advanced_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 2', 'Stage 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)', 'Mega Evolution')";
     let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?)";
     let basic_target = if archetype == "aggro" {
         (target_poke * 2) / 3
