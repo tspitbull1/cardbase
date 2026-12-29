@@ -1085,7 +1085,10 @@ fn generate_deck_in_conn(
     conn: &Connection,
     req: DeckGenRequest,
 ) -> Result<GeneratedDeckResult, String> {
-    let mode = req.mode_id.to_lowercase();
+    let mode = req.mode_id.trim().to_lowercase();
+    if !["standard", "expanded", "glc", "unlimited", "prerelease"].contains(&mode.as_str()) {
+        return Err(format!("Невідомий формат колоди: {}", mode));
+    }
     let target_total: usize = if mode == "prerelease" { 40 } else { 60 };
     let is_glc = mode == "glc";
     let max_copies_default: usize = if is_glc {
@@ -1112,71 +1115,59 @@ fn generate_deck_in_conn(
             }
         };
 
-    let mut format_clauses: Vec<String> = Vec::new();
-    if mode == "standard" || mode == "prerelease" {
-        format_clauses.push(
-            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')"
-                .to_string(),
-        );
-    } else if mode == "expanded" || mode == "glc" {
-        format_clauses.push(
-            "(LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')"
-                .to_string(),
-        );
-    }
-
     let forbid_rule_box = is_glc || archetype == "no_rulebox" || mode == "prerelease";
-    if forbid_rule_box {
-        format_clauses.push(format!("NOT {}", RULE_BOX_SQL));
+    let mut format_where = if mode == "prerelease" {
+        format_deck_where("standard")
+    } else {
+        format_deck_where(&mode)
+    };
+    if forbid_rule_box && !is_glc && mode != "prerelease" {
+        format_where = format!("({}) AND NOT ({})", format_where, RULE_BOX_SQL);
     }
 
-    let format_where = if format_clauses.is_empty() {
-        "1=1".to_string()
-    } else {
-        format_clauses.join(" AND ")
-    };
-
-    let mut common_clauses = format_clauses.clone();
+    let mut common_clauses = vec![format!("({})", format_where)];
     let mut year_params: Vec<SqlValue> = Vec::new();
     if let Some(yf) = req.year_from {
         if yf > 1990 {
-            common_clauses
-                .push("CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= ?".into());
+            common_clauses.push(
+                "CAST(SUBSTR(COALESCE(release_date, '2000'), 1, 4) AS INTEGER) >= ?".into(),
+            );
             year_params.push(SqlValue::Integer(yf as i64));
         }
     }
     if let Some(yt) = req.year_to {
         if yt > 1990 {
-            common_clauses
-                .push("CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= ?".into());
+            common_clauses.push(
+                "CAST(SUBSTR(COALESCE(release_date, '2026'), 1, 4) AS INTEGER) <= ?".into(),
+            );
             year_params.push(SqlValue::Integer(yt as i64));
         }
     }
-    let common_where = if common_clauses.is_empty() {
-        "1=1".to_string()
-    } else {
-        common_clauses.join(" AND ")
-    };
+    if let (Some(yf), Some(yt)) = (req.year_from, req.year_to) {
+        if yf > 1990 && yt > 1990 && yf > yt {
+            return Err("Початковий рік не може бути більшим за кінцевий".to_string());
+        }
+    }
+    let common_where = common_clauses.join(" AND ");
 
     let mut chosen_elem = req.element.clone().unwrap_or_default().trim().to_string();
-    if chosen_elem.is_empty() || chosen_elem == "auto" {
-        let elem_pool = [
-            "Вогонь",
-            "Вода",
-            "Трава",
-            "Електрика",
-            "Психіка",
-            "Бій",
-            "Темрява",
-            "Метал",
-        ];
-        let idx = (std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos() as usize)
-            % elem_pool.len();
-        chosen_elem = elem_pool[idx].to_string();
+    if chosen_elem.is_empty() || chosen_elem.eq_ignore_ascii_case("auto") {
+        chosen_elem = conn
+            .query_row(
+                "SELECT primary_element FROM cards \
+                 WHERE supertype IN ('Покемон', 'Pokémon') \
+                   AND TRIM(COALESCE(primary_element, '')) <> '' \
+                 GROUP BY primary_element ORDER BY RANDOM() LIMIT 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|e| format!("Не вдалося визначити доступний тип Pokémon: {}", e))?;
     }
+    let element_en = element_english_name(&chosen_elem);
+    let elem_params = vec![
+        SqlValue::Text(chosen_elem.clone()),
+        SqlValue::Text(format!("%{}%", element_en.unwrap_or("").to_lowercase())),
+    ];
 
     let order_prefix = if req.prefer_favorites {
         "COALESCE(is_favorite, 0) DESC, RANDOM()"
