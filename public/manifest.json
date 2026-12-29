@@ -5,15 +5,40 @@
   "short_name": "GuppyCard",
   "description": "3D-каталог 20 635+ карток Pokémon TCG українською, конструктор колод та актуальні ціни НБУ",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0b1120",
   "theme_color": "#0b1120",
+  "categories": ["games", "entertainment", "utilities"],
   "icons": [
     {
       "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "og-preview.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "GuppyCard — 20 635+ карток Pokémon TCG українською, ціни та 3D-віджет"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Інструкція для iPhone",
+      "short_name": "iPhone гайд",
+      "url": "./iphone-install.html",
+      "icons": [
+        {
+          "src": "icon-512.png",
+          "sizes": "512x512",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tspitbull1.github.io/cardbase/sitemap.xml

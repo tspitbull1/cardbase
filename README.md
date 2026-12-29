@@ -21,13 +21,17 @@
 <p>
   <a href="https://tspitbull1.github.io/cardbase/"><strong>🌐 Відкрити Web / PWA онлайн</strong></a>
   &nbsp;•&nbsp;
-  <a href="https://github.com/tspitbull1/cardbase/releases/tag/v0.1.0"><strong>⬇️ Завантажити v0.1.0</strong></a>
+  <a href="https://github.com/tspitbull1/cardbase/releases/latest"><strong>⬇️ Завантажити v0.1.0</strong></a>
+  &nbsp;•&nbsp;
+  <a href="docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md"><strong>🔐 Сертифікати та підпис</strong></a>
   &nbsp;•&nbsp;
   <a href="docs/STORE_SUBMISSION.md"><strong>🏪 Google Play &amp; App Store</strong></a>
   &nbsp;•&nbsp;
-  <a href="PRIVACY_POLICY.md"><strong>🔒 Політика конфіденційності</strong></a>
+  <a href="docs/PROMOTION_AND_LAUNCH_PLAN.md"><strong>🚀 План запуску / Promo Kit</strong></a>
   &nbsp;•&nbsp;
-  <a href="CHANGELOG.md"><strong>📋 Changelog</strong></a>
+  <a href="SECURITY.md"><strong>🛡️ Безпека</strong></a>
+  &nbsp;•&nbsp;
+  <a href="PRIVACY_POLICY.md"><strong>🔒 Конфіденційність</strong></a>
 </p>
 
 </div>
@@ -37,7 +41,7 @@
 ## 🌐 Веб-версія (Web / PWA)
 
 Працює миттєво на комп'ютерах і смартфонах за посиланням **[tspitbull1.github.io/cardbase](https://tspitbull1.github.io/cardbase/)**:
-- Встановлюється як окремий додаток через **«Встановити додаток» / «На екран»** у Chrome, Edge або Safari (Service Worker `guppycard-pwa-v3` + кеш каталогу в **IndexedDB**).
+- Встановлюється як окремий додаток через **«Встановити додаток» / «На екран»** у Chrome, Edge або Safari (Service Worker `guppycard-pwa-v6` + кеш каталогу в **IndexedDB**).
 - Завантажує стиснутий каталог `cards_web.json.gz` (**4.65 МБ**, −90% трафіку), підтягує курс USD → UAH від **НБУ** та зберігає «Обране ⭐» локально.
 
 ---
@@ -50,7 +54,7 @@
 | :--- | :--- | :--- | :--- |
 | **⚡ Варіант B — Native Kotlin** | Android 8+ (`API 26–35`) | Ультралегкий APK (**2.09 MiB**, `57.3 МБ PSS` в Android 14 емуляторі), 4-рівневий масштабований віджет Home/Lock (`1×1 → Full`, окремий портретний макет), швидке перемикання `1 / 2 / 5 / 10 с`, живі шпалери (0% CPU при вимкненому екрані) | [`GuppyCard-Native-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Native-Android-v0.1.0.apk) |
 | **🃏 Варіант A — Tauri v2 Mobile** | Android 8+ (`aarch64` + `armv7`) | Повний 3D PixiJS (**25.43 MiB**, `83.3 МБ PSS` в емуляторі) + 15+ фільтрів + Конструктор колод + вбудований каталог `cards_web.json.gz` + нативні віджет і живі шпалери | [`GuppyCard-Tauri-Android-v0.1.0.apk`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-Tauri-Android-v0.1.0.apk) |
-| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (**0.43 MiB**, `Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa)<br>[📖 Покрокова інструкція iPhone](docs/IPHONE_INSTALL_GUIDE.md) • [🌐 Веб-гайд](https://tspitbull1.github.io/cardbase/iphone-install.html) |
+| **🍎 Native SwiftUI + WidgetKit** | iPhone / iPad (`iOS 16+`) | Home + Lock Screen віджети (**0.52 MiB**, `Small/Medium/Large` + `Circular/Rectangular/Inline`), `PrivacyInfo.xcprivacy`, Apple Shortcuts `AppIntent` для автошпалер та експорт у Photo Shuffle | [`GuppyCard-iOS-v0.1.0-unsigned.ipa`](https://github.com/tspitbull1/cardbase/releases/download/v0.1.0/GuppyCard-iOS-v0.1.0-unsigned.ipa)<br>[📖 Покрокова інструкція iPhone](docs/IPHONE_INSTALL_GUIDE.md) • [🌐 Веб-гайд](https://tspitbull1.github.io/cardbase/iphone-install.html) |
 
 🍎 **Покрокова інструкція встановлення на iPhone (Safari PWA / Sideloadly / SideStore):** [docs/IPHONE_INSTALL_GUIDE.md](docs/IPHONE_INSTALL_GUIDE.md) • [https://tspitbull1.github.io/cardbase/iphone-install.html](https://tspitbull1.github.io/cardbase/iphone-install.html)  
 📘 **Встановлення, підпис і шпалери (Android + iOS):** [docs/MOBILE_SIGNING_AND_INSTALL.md](docs/MOBILE_SIGNING_AND_INSTALL.md)  
@@ -118,7 +122,7 @@
 
 ## 🏗️ Архітектура та оптимізація
 
-- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний `#hud-shell` (360px+), стиснутий каталог (`cards_web.json.gz` + `DecompressionStream` + IndexedDB), PWA Service Worker (`guppycard-pwa-v3`), фолбек зображень **Pokémon TCG CDN → TCGdex CDN/API**.
+- **Frontend:** TypeScript, Vite 8, PixiJS 8, GSAP, адаптивний `#hud-shell` (360px+), стиснутий каталог (`cards_web.json.gz` + `DecompressionStream` + IndexedDB), PWA Service Worker (`guppycard-pwa-v6`), фолбек зображень **Pokémon TCG CDN → TCGdex CDN/API**.
 - **Desktop Backend:** Tauri v2 (із посиленим CSP), Rust (edition 2024), `rusqlite` (`DbState` + WAL + `busy_timeout` + 10 індексів + явні 53 колонки без `SELECT *`), `reqwest` (`rustls`), `tokio`.
 - **Mobile:** Android Native (Kotlin + `JsonReader` + `WorkManager` + `WidgetFastSwitchService` + `WallpaperService`), Android Tauri v2 (`aarch64` + `armv7` + `.aab`), iOS Native (SwiftUI + `WidgetKit` + `AppIntents` + `libsqlite3`).
 - **CI/CD:** GitHub Actions — автодеплой Web/PWA, збірки Windows/Linux (`cargo test`), Android `.apk` + `.aab`, iOS `.ipa`, автоматична перевірка безпекових маніфестів і живий тест обох Android APK на **Android 14 (API 34 KVM)** емуляторі.
@@ -138,14 +142,17 @@
 ```text
 cardbase/
 ├── src/                         # Фронтенд 3D-переглядача (TypeScript, PixiJS, GSAP, веб-міст)
-├── public/                      # Web/PWA ресурси (cards_web.json.gz, sw.js, manifest.json, og-preview.png, privacy.html)
+├── public/                      # Web/PWA ресурси (cards_web.json.gz, sw.js, manifest.json, robots.txt, sitemap.xml, og-preview.png, iphone-install.html, privacy.html)
 ├── src-tauri/                   # Rust-бекенд Tauri v2, SQLite-база (guppylm_cards.db.gz), CSP та іконки
 ├── mobile/
 │   ├── android-native/          # Варіант B: нативний Kotlin-додаток, 4-рівневі віджети (1×1→Full), живі шпалери
 │   ├── tauri-android-extras/    # Скрипт ін'єкції віджетів, шпалер, R8 та network_security_config у Tauri Android
 │   └── ios-native/              # iPhone/iPad: SwiftUI + WidgetKit + AppIntents + PrivacyInfo.xcprivacy
-├── docs/                        # Документація (MOBILE_SIGNING_AND_INSTALL.md, STORE_SUBMISSION.md) та банери (assets/)
+├── fastlane/metadata/android/   # Локалізовані метадані (uk, en-US), іконка та Feature Graphic для F-Droid / IzzyOnDroid / Google Play
+├── docs/                        # Документація (PROMOTION_AND_LAUNCH_PLAN.md, FREE_CERTIFICATES_AND_SIGNING_GUIDE.md, IPHONE_INSTALL_GUIDE.md, STORE_SUBMISSION.md) та банери
 ├── .github/                     # CI/CD workflows (Web/PWA, Windows/Linux, Android/iOS + Emulator QA) та шаблони Issue
+├── SECURITY.md                  # Політика безпеки та SLSA-верифікація релізів
+├── CODE_SIGNING_POLICY.md       # Політика підпису коду (SignPath Foundation + SLSA + SHA-256)
 ├── PRIVACY_POLICY.md            # Двомовна політика конфіденційності (UK/EN)
 ├── CHANGELOG.md                 # Історія змін і метрики оптимізації
 └── CONTRIBUTING.md              # Правила внеску та стандарти перекладу

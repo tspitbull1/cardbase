@@ -121,18 +121,35 @@ winget install tspitbull1.GuppyCardWidget
    - `ANDROID_KEY_ALIAS` — `guppycard-release`
    - `ANDROID_KEY_PASSWORD` — пароль ключа
 
-### Б. Безкоштовний каталог F-Droid (0 попереджень для Open Source Android!)
-Якщо ви не хочете платити \$25 за Google Play, **F-Droid** публікує open-source Android-додатки **абсолютно безкоштовно**, сам збирає APK із вашого коду й підписує своїм довіреним ключем F-Droid:
-1. Відкрийте **https://gitlab.com/fdroid/rfp/-/issues/new** (Request for Packaging).
-2. Вкажіть:
-   - **App Name:** `GuppyCard — Pokémon Картки UA`
-   - **Source URL:** `https://github.com/tspitbull1/cardbase` (модуль `mobile/android-native`)
-   - **License:** `MIT`
-   - **Description:** `Ukrainian Pokémon TCG card knowledge base (20,635+ cards), Home Screen widgets (1x1 to full screen, 1-10s switching), and Live Wallpaper. Pure Kotlin, zero trackers, zero proprietary SDKs.`
+### Б. Безкоштовні каталоги IzzyOnDroid та F-Droid (0 попереджень для Open Source Android!)
+Метадані магазинів (`fastlane/metadata/android/uk` і `en-US` з іконкою та Feature Graphic) **уже додані в репозиторій**.
+
+1. **IzzyOnDroid (найшвидший — розгляд за 1–3 дні, 0 грн):**
+   - Спочатку додайте постійний Android Keystore у GitHub Secrets (крок А вище), щоб підпис APK не змінювався.
+   - Відкрийте **https://gitlab.com/IzzyOnDroid/repo/-/issues/new** → оберіть шаблон *App inclusion* → вкажіть `https://github.com/tspitbull1/cardbase` і файл `GuppyCard-Native-Android-v0.1.0.apk`.
+2. **F-Droid (офіційний open-source каталог Android, сам збирає й підписує APK довіреним ключем F-Droid, 0 грн):**
+   - Відкрийте **https://gitlab.com/fdroid/rfp/-/issues/new** (Request for Packaging).
+   - Вкажіть:
+     - **App Name:** `GuppyCard — Pokémon Картки UA`
+     - **Source URL:** `https://github.com/tspitbull1/cardbase` (модуль `mobile/android-native`)
+     - **License:** `MIT`
+     - **Description:** `Ukrainian Pokémon TCG card knowledge base (20,635+ cards), Home Screen widgets (1x1 to full screen, 1-10s switching), and Live Wallpaper. Pure Kotlin, zero trackers, zero proprietary SDKs.`
 
 ---
 
-## 6. Миттєве встановлення на ПК, Android та iPhone БЕЗ жодних попереджень уже сьогодні (PWA)
+## 6. iPhone / iPad (iOS) — Які є варіанти сертифікатів
+
+На відміну від Windows і Android, Apple дозволяє ставити нативні `.ipa`-додатки без 7-денного перепідписання **лише через офіційний сертифікат Apple**:
+
+| Спосіб для iPhone | Ціна | Попередження Apple / обмеження | Підходить коли |
+| :--- | :---: | :--- | :--- |
+| **Safari PWA** (`tspitbull1.github.io/cardbase`) | **0 грн** | **0 попереджень**, працює офлайн, без 7-денного ліміту *(але без нативних WidgetKit-віджетів)* | Найкраще для масових користувачів вже сьогодні |
+| **Sideloadly / SideStore** (`.ipa`) | **0 грн** | Безкоштовний Apple ID підписує на 7 днів; потрібен 1-разовий «Довіряти розробнику» в Налаштуваннях *(SideStore оновлює підпис по Wi-Fi)* | Для ентузіастів, яким потрібні віджети безкоштовно |
+| **Apple Developer Program (App Store / TestFlight)** | **\$99 / рік** | **0 попереджень**, офіційний підпис Apple, автооновлення, повний WidgetKit + AppIntents | Коли хочете повноцінний реліз в App Store (усі технічні вимоги вже пройдені — див. [STORE_SUBMISSION.md](STORE_SUBMISSION.md)) |
+
+---
+
+## 7. Миттєве встановлення на ПК, Android та iPhone БЕЗ жодних попереджень уже сьогодні (PWA)
 
 Оскільки сайт працює на офіційному HTTPS-домені GitHub Pages (**https://tspitbull1.github.io/cardbase/**):
 - **Windows / Linux (Chrome або Edge):** натисніть значок **«Встановити»** у правому кінці адресного рядка → програма встановиться як окремий додаток на робочий стіл **без SmartScreen і без антивірусних попереджень**.
@@ -141,8 +158,11 @@ winget install tspitbull1.GuppyCardWidget
 
 ---
 
-## 7. Платні альтернативи (якщо колись захочете власне ім’я видавця в усіх маркетах)
+## 8. Офіційні магазини та платні сертифікати (повне зняття попереджень)
 
-- **Windows персональний сертифікат із України:** [Certum Open Source Code Signing](https://certum.store/open-source-code-signing-code.html) (~€49/рік, підтримка додана в `build-installers.yml` через секрети `WINDOWS_CERT_BASE64` і `WINDOWS_CERT_PASSWORD`).
-- **Google Play Console:** \$25 разово (підписані `.aab` пакети вже автоматично збираються в CI; готовий чекліст заповнення — у [STORE_SUBMISSION.md](STORE_SUBMISSION.md)).
-- **Apple Developer Program (App Store iPhone/iPad):** \$99/рік (усі вимоги Apple — `PrivacyInfo.xcprivacy`, ATS, непрозора `1024×1024` іконка — уже пройдені й перевіряються в CI).
+- **Microsoft Store (Windows, безкоштовно для фізосіб у підтримуваних країнах або ~\$19 разово):** Microsoft підписує пакет власним довіреним сертифікатом — SmartScreen зникає з першого дня і програма з’являється в пошуку Windows! Реєстрація: https://partner.microsoft.com/dashboard.
+- **Certum Open Source Code Signing (Windows, ~€25–49/рік, доступно з України):** найдешевший персональний OV-сертифікат для open-source ([certum.store](https://certum.store/open-source-code-signing-code.html)). Автопідпис уже вбудовано в `build-installers.yml` через секрети `WINDOWS_CERT_BASE64` та `WINDOWS_CERT_PASSWORD`.
+- **Google Play Console (Android, \$25 разово):** Google Play App Signing повністю прибирає попередження «Невідомі джерела» та Play Protect. Підписані `.aab`-пакети вже збираються в CI; готовий чекліст заповнення — у [STORE_SUBMISSION.md](STORE_SUBMISSION.md).
+- **Apple Developer Program (iOS App Store, \$99/рік):** єдиний офіційний сертифікат Apple для iPhone/iPad без 7-денного ліміту. Усі технічні вимоги (`PrivacyInfo.xcprivacy`, ATS, непрозора `1024×1024` іконка) вже перевіряються в CI.
+- **Linux Flathub (0 грн):** офіційний каталог Linux-додатків (https://docs.flathub.org/docs/for-app-authors/submission), який автоматично підписує пакети GPG-ключем Flathub.
+

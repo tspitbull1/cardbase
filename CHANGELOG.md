@@ -44,6 +44,11 @@
   - **Desktop Tauri / Rust (`offline_cache.rs`, `lib.rs`, `vite.config.ts`):** додано `is_no_scan_set` і `direct_tcgdex_set` у `resolve_card_image` і масове завантаження, виключено `iphone-install.html` із Tauri-бандлів, додано Rust-тести.
   - **Web / PWA (`index.html`, `src/style.css`, `src/main.ts`, `public/sw.js`, `public/iphone-install.html`):** замінено Unicode-кнопки `🗕/🗖` на inline SVG (усунено «квадратики» `▯` на Android), приховано `#btn-maximize` у мобільному Tauri, прибрано дубльований обробник GitHub-посилання (2–3 вкладки), захищено `setSize` через `isDesktopTauri`, оптимізовано `resetToCenter()` до 1 WebGL-ресайзу, додано `searchGeneration` і `click` для мобільного скролу пошуку, спільний lock перевороту та паузу слайдшоу у фоновій вкладці, оновлено Service Worker (`guppycard-pwa-v6`) із обходом сторонніх API та безпечним `503 Response`, замінено `innerHTML` на `textContent` у `iphone-install.html`.
 - **Аудит приватності та описів:** видалено особисті/платіжні реквізити з `README.md` та локальний шлях розробника з `CHANGELOG.md`; очищено службові метадані PNG, виправлено дублікати й одруківки.
+- **SEO, довіра, підготовка до каталогів і Promo Kit (2026-12-28):**
+  - Додано `public/robots.txt`, `public/sitemap.xml`, розширено `Schema.org` (`SoftwareApplication` на головній + `HowTo` на `iphone-install.html`), Open Graph / Twitter Cards на `iphone-install.html` і `privacy.html`, а також `screenshots` і `shortcuts` у `public/manifest.json` (Rich PWA Install UI).
+  - Додано `SECURITY.md` (активує вкладку GitHub Security Policy та інструкцію перевірки SLSA/SHA-256) і стандартні метадані `fastlane/metadata/android/` (`uk`, `en-US`, іконка, Feature Graphic) для F-Droid, IzzyOnDroid та Google Play.
+  - Оновлено `vite.config.ts` (виключення `robots.txt`/`sitemap.xml` із Tauri-бандлів), `build-installers.yml` (`paths-ignore` для SEO/док-файлів), `docs/FREE_CERTIFICATES_AND_SIGNING_GUIDE.md` (Microsoft Store, IzzyOnDroid, iOS таблиця, Flathub) і створено `docs/PROMOTION_AND_LAUNCH_PLAN.md` із готовими текстами постів (DOU, Telegram, Reddit, Product Hunt, TikTok/Reels).
+  - Переведено GitHub Release `v0.1.0` зі статусу `Pre-release` у повноцінний `Latest` із актуальними примітками.
 
 ---
 

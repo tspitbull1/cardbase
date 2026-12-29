@@ -1,0 +1,4 @@
+• 20,635+ Pokémon TCG cards translated into Ukrainian with instant search and filters.
+• Resizable 4-tier home/lock widgets (1×1→Full), fast 1–10s switcher, and Live Wallpaper.
+• Lightweight online mode (4.65 MB) or 1-tap offline SQLite download.
+• Strict HTTPS/TLS, zero trackers, deduplicated attack summaries, and direct TCGdex routing for modern sets.
