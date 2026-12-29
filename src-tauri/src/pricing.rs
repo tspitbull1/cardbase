@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,16 +24,15 @@ pub fn spawn_background_price_sync(db_path: PathBuf) {
         // Невелика пауза після старту вікна, щоб UI завантажився без жодної затримки
         std::thread::sleep(Duration::from_secs(3));
         if let Err(err) = run_sync_cycle(&db_path) {
-            eprintln!("[pricing] Фонове оновлення пропущено або відкладено: {}", err);
+            eprintln!(
+                "[pricing] Фонове оновлення пропущено або відкладено: {}",
+                err
+            );
         }
     });
 }
 
-fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
-    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
-    conn.busy_timeout(Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
-
+fn ensure_pricing_meta(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS app_pricing_meta (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -44,19 +43,24 @@ fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
         );
         INSERT OR IGNORE INTO app_pricing_meta (id, last_sync_ts, usd_uah, eur_uah, last_set_cursor)
         VALUES (1, 0, 41.5, 45.0, 0);",
-    )
-    .map_err(|e| e.to_string())?;
+    ).map_err(|e| e.to_string())
+}
 
-    let now = current_unix_ts();
-    let last_sync: u64 = conn
-        .query_row(
+fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
+    // Read metadata under a shared lifecycle lock, then close the connection before network I/O.
+    let last_sync: u64 = {
+        let _lifecycle = crate::db_read_guard()?;
+        let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+        conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        ensure_pricing_meta(&conn)?;
+        conn.query_row(
             "SELECT last_sync_ts FROM app_pricing_meta WHERE id = 1",
             [],
             |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+        ).map_err(|e| e.to_string())?
+    };
 
-    // Буферний інтервал: якщо не минуло 24 години — виходимо без мережевих запитів
+    let now = current_unix_ts();
     if now.saturating_sub(last_sync) < SYNC_INTERVAL_SECS {
         return Ok(());
     }
@@ -66,16 +70,18 @@ fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
         .user_agent("GuppyCardWidget/0.1.0")
         .build()
         .map_err(|e| e.to_string())?;
-
-    // 1. Отримуємо актуальний офіційний курс НБУ (USD та EUR -> UAH).
-    // Якщо мережі немає або API НБУ не відповів — виходимо без оновлення last_sync_ts.
     let Some((usd_uah, eur_uah)) = fetch_nbu_rates(&client) else {
         return Err("Немає підключення до НБУ".into());
     };
 
-    // 2. Однією короткою SQL-транзакцією перераховуємо гривневі ціни та оновлюємо метадані
-    conn.execute_batch("BEGIN IMMEDIATE;")
-        .map_err(|e| e.to_string())?;
+    // Re-open after the network call: if the DB was replaced meanwhile, update the new file.
+    // Keep the shared lifecycle lock through the short write transaction so replacement waits.
+    let _lifecycle = crate::db_read_guard()?;
+    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    ensure_pricing_meta(&conn)?;
+    conn.execute_batch("BEGIN IMMEDIATE;").map_err(|e| e.to_string())?;
+
     let update_res = (|| -> Result<(), rusqlite::Error> {
         conn.execute(
             "UPDATE cards
@@ -93,9 +99,7 @@ fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
     })();
 
     match update_res {
-        Ok(()) => {
-            conn.execute_batch("COMMIT;").map_err(|e| e.to_string())?;
-        }
+        Ok(()) => conn.execute_batch("COMMIT;").map_err(|e| e.to_string())?,
         Err(e) => {
             let _ = conn.execute_batch("ROLLBACK;");
             return Err(e.to_string());
