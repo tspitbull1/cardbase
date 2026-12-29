@@ -303,6 +303,142 @@ function isLegalityAllowed(c: any, format: "standard" | "expanded" | "unlimited"
   return isTruthy(leg[format]);
 }
 
+const STANDARD_REGULATION_MARKS = new Set(["H", "I", "J"]);
+const EXPANDED_REGULATION_MARKS = new Set(["D", "E", "F", "G", "H", "I", "J"]);
+
+function normalizedCardName(value: unknown): string {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function deckCopyGroup(name: unknown): string {
+  const normalized = normalizedCardName(name);
+  if (["professor's research", "professor sycamore", "professor juniper"].includes(normalized)) {
+    return "errata:professor-research";
+  }
+  if (["boss's orders", "lysandre"].includes(normalized)) {
+    return "errata:gust-effect";
+  }
+  return "name:" + normalized;
+}
+
+function sameFunctionalCardText(a: any, b: any): boolean {
+  if (normalizedCardName(a?.name_en) !== normalizedCardName(b?.name_en)) return false;
+  if (normalizedCardName(a?.supertype) !== normalizedCardName(b?.supertype)) return false;
+  const fields = [
+    "card_subtype_en", "rules_summary", "rules_fixed", "attacks_json",
+    "ancient_trait_json", "hp", "types", "retreat_cost",
+    "weaknesses_str", "resistances_str",
+  ];
+  let hasComparableText = false;
+  for (const field of fields) {
+    const av = String(a?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    const bv = String(b?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (av || bv) hasComparableText = true;
+    if (av !== bv) return false;
+  }
+  return hasComparableText;
+}
+
+function cardSetName(c: any): string {
+  return normalizedCardName(c?.set_name_en || c?.set_name_ua || c?.set_id);
+}
+
+function cardCollectorNumber(c: any): string {
+  return String(c?.card_number || "").trim().split("/")[0].toLowerCase();
+}
+
+function isGlcBannedCard(c: any): boolean {
+  const name = normalizedCardName(c?.name_en);
+  const set = cardSetName(c);
+  const number = cardCollectorNumber(c);
+  const startsNumber = (n: string) => number === n || number.startsWith(n + " ");
+  if (name === "chip-chip ice axe") return set.includes("unbroken bonds") && startsNumber("165");
+  if (name === "dimension valley") return set.includes("phantom forces") && startsNumber("93");
+  if (name === "double colorless energy") {
+    const release = String(c?.release_date || "");
+    return set.includes("shining legends") ? startsNumber("69") : Boolean(release && release <= "2017-10-06");
+  }
+  if (name === "duskull") return set.includes("cosmic eclipse") && startsNumber("83");
+  if (name === "forest of giant plants") return set.includes("ancient origins") && startsNumber("74");
+  if (name === "hiker") {
+    return (set.includes("celestial storm") && startsNumber("133")) ||
+      (set.includes("hidden fates") && (number === "sv85" || number.startsWith("sv85/")));
+  }
+  if (name === "kyogre") return set.includes("shining fates") && startsNumber("21");
+  if (name === "lysandre's trump card") {
+    return set.includes("phantom forces") && (startsNumber("99") || startsNumber("118"));
+  }
+  if (name === "marshadow") {
+    return (set.includes("shining legends") && startsNumber("45")) ||
+      number === "sm85" || number.startsWith("sm85/");
+  }
+  if (name === "oranguru") return set.includes("ultra prism") && startsNumber("114");
+  if (name === "pokemon research lab") return set.includes("unified minds") && startsNumber("205");
+  if (name === "raikou") return set.includes("vivid voltage") && startsNumber("50");
+  if (name === "twin energy") return set.includes("rebel clash") && (startsNumber("174") || startsNumber("209"));
+  return false;
+}
+
+function isGlcPoolPrint(c: any): boolean {
+  return getCardYear(c) >= 2011 && !isGlcBannedCard(c) && !isRuleBoxCard(c);
+}
+
+function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards: any[]): boolean {
+  if (format === "glc") {
+    if (isGlcBannedCard(c) || isRuleBoxCard(c)) return false;
+    return isGlcPoolPrint(c) || allCards.some((other) =>
+      isGlcPoolPrint(other) && sameFunctionalCardText(c, other)
+    );
+  }
+  const mark = String(c?.regulation_mark || "").trim().toUpperCase();
+  const legalMarks = format === "standard" ? STANDARD_REGULATION_MARKS : EXPANDED_REGULATION_MARKS;
+  if (legalMarks.has(mark) || isLegalityAllowed(c, format)) return true;
+  return allCards.some((other) => {
+    const otherMark = String(other?.regulation_mark || "").trim().toUpperCase();
+    return (legalMarks.has(otherMark) || isLegalityAllowed(other, format)) &&
+      sameFunctionalCardText(c, other);
+  });
+}
+
+function canonicalElement(value: unknown): string {
+  const v = normalizedCardName(value);
+  const aliases: Record<string, string> = {
+    fire: "вогонь", "вогонь": "вогонь",
+    water: "вода", "вода": "вода",
+    grass: "трава", "трава": "трава",
+    lightning: "електрика", electric: "електрика", "електрика": "електрика",
+    psychic: "психіка", "психіка": "психіка",
+    fighting: "бій", "бій": "бій",
+    darkness: "темрява", dark: "темрява", "темрява": "темрява",
+    metal: "метал", steel: "метал", "метал": "метал",
+    fairy: "фея", "фея": "фея",
+    dragon: "дракон", "дракон": "дракон",
+    colorless: "безбарвний", "безбарвний": "безбарвний",
+  };
+  return aliases[v] || v;
+}
+
+function cardHasElement(c: any, element: string): boolean {
+  const target = canonicalElement(element);
+  if (canonicalElement(c?.primary_element) === target) return true;
+  const raw = safeParseJson<any>(c?.types, []);
+  const types = Array.isArray(raw) ? raw : String(c?.types || "").split(/[;,|]/);
+  return types.some((t: any) =>
+    canonicalElement(typeof t === "string" ? t : t?.type || t?.name) === target
+  );
+}
+
+function isBasicEnergyCard(c: any): boolean {
+  if (!isEnergyCard(c)) return false;
+  return /^(basic\s+)?(fire|water|grass|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i
+    .test(String(c?.name_en || "").trim());
+}
+
 function isRuleBoxCard(c: any): boolean {
   const nameEn = String(c.name_en || "").trim().toLowerCase();
   const subUa = String(c.card_subtype_ua || "").trim().toLowerCase();
