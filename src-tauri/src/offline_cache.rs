@@ -264,39 +264,39 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 }
             };
             match rusqlite::Connection::open(&db_path) {
-            Ok(conn) => {
-                let _ = conn.busy_timeout(Duration::from_secs(5));
-                let mut stmt = match conn
-                    .prepare("SELECT id, COALESCE(set_id,''), COALESCE(card_number,'') FROM cards")
-                {
-                    Ok(st) => st,
-                    Err(e) => {
-                        if let Ok(mut s) = LAST_STATUS.lock() {
-                            *s = format!("Помилка БД: {}", e);
+                Ok(conn) => {
+                    let _ = conn.busy_timeout(Duration::from_secs(5));
+                    let mut stmt = match conn.prepare(
+                        "SELECT id, COALESCE(set_id,''), COALESCE(card_number,'') FROM cards",
+                    ) {
+                        Ok(st) => st,
+                        Err(e) => {
+                            if let Ok(mut s) = LAST_STATUS.lock() {
+                                *s = format!("Помилка БД: {}", e);
+                            }
+                            DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
+                            return;
                         }
-                        DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
-                        return;
+                    };
+                    let rows = stmt.query_map([], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                        ))
+                    });
+                    match rows {
+                        Ok(r) => r.flatten().collect(),
+                        Err(_) => Vec::new(),
                     }
-                };
-                let rows = stmt.query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                });
-                match rows {
-                    Ok(r) => r.flatten().collect(),
-                    Err(_) => Vec::new(),
                 }
-            }
-            Err(e) => {
-                if let Ok(mut s) = LAST_STATUS.lock() {
-                    *s = format!("Не відкрито БД: {}", e);
+                Err(e) => {
+                    if let Ok(mut s) = LAST_STATUS.lock() {
+                        *s = format!("Не відкрито БД: {}", e);
+                    }
+                    DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
+                    return;
                 }
-                DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
-                return;
-            }
             }
         };
 
