@@ -1314,12 +1314,10 @@ fn generate_deck_in_conn(
             added
         };
 
-    // 1. ДОБИРАЄМО ПОКЕМОНІВ (без хибного LIKE '%basic%' на card_subtype_en)
-    let elem_param = [SqlValue::Text(chosen_elem.clone())];
-    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
-    let evo_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ? AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
-    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND primary_element = ?";
-
+    // 1. Pokémon: primary type OR a printed dual type may match the selected GLC type.
+    let basic_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND (stage = 'Базова стадія' OR (TRIM(COALESCE(stage, '')) = '' AND TRIM(COALESCE(evolves_from, '')) = ''))";
+    let evo_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?) AND stage IN ('Стадія 1', 'Стадія 2', 'VMAX', 'VSTAR', 'Мега-еволюція (MEGA)')";
+    let any_elem_poke_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = ? OR LOWER(COALESCE(types, '')) LIKE ?)";
     let basic_target = if archetype == "aggro" {
         (target_poke * 2) / 3
     } else {
@@ -1328,14 +1326,14 @@ fn generate_deck_in_conn(
     let copies_poke = if is_glc { 1 } else { 2 };
 
     let mut poke_added = add_cards_from_pool(
-        fetch_candidates(&common_where, &year_params, basic_where, &elem_param, 100),
+        fetch_candidates(&common_where, &year_params, basic_where, &elem_params, 160)?,
         basic_target,
         "pokemon",
         copies_poke,
     );
     if poke_added < target_poke {
         poke_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, evo_where, &elem_param, 100),
+            fetch_candidates(&common_where, &year_params, evo_where, &elem_params, 160)?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
@@ -1347,49 +1345,24 @@ fn generate_deck_in_conn(
                 &common_where,
                 &year_params,
                 any_elem_poke_where,
-                &elem_param,
-                120,
-            ),
+                &elem_params,
+                240,
+            )?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
         );
     }
-    // Фолбек у межах формату (якщо обрано вузькі роки)
-    if poke_added < target_poke {
-        poke_added += add_cards_from_pool(
-            fetch_candidates(&format_where, &[], basic_where, &elem_param, 100),
-            basic_target.saturating_sub(poke_added),
-            "pokemon",
-            copies_poke,
-        );
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(
-                fetch_candidates(&format_where, &[], any_elem_poke_where, &elem_param, 120),
-                target_poke - poke_added,
-                "pokemon",
-                copies_poke,
-            );
-        }
-    }
-    // Для не-GLC режимів — добираємо Безбарвних Покемонів
+
+    // Colorless Pokémon may support a non-GLC deck, but never bypass format/year constraints.
     if poke_added < target_poke && !is_glc {
-        let colorless_where =
-            "supertype IN ('Покемон', 'Pokémon') AND primary_element = 'Безбарвний'";
+        let colorless_where = "supertype IN ('Покемон', 'Pokémon') AND (primary_element = 'Безбарвний' OR LOWER(COALESCE(types, '')) LIKE '%colorless%')";
         poke_added += add_cards_from_pool(
-            fetch_candidates(&common_where, &year_params, colorless_where, &[], 80),
+            fetch_candidates(&common_where, &year_params, colorless_where, &[], 120)?,
             target_poke - poke_added,
             "pokemon",
             copies_poke,
         );
-        if poke_added < target_poke {
-            poke_added += add_cards_from_pool(
-                fetch_candidates(&format_where, &[], colorless_where, &[], 80),
-                target_poke - poke_added,
-                "pokemon",
-                copies_poke,
-            );
-        }
     }
 
     // 2. ДОБИРАЄМО КАРТИ ТРЕНЕРІВ
