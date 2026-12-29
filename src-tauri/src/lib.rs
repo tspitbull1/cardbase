@@ -1307,7 +1307,7 @@ fn element_ukrainian_name(element: &str) -> String {
         "grass" | "трава" => "Трава".to_string(),
         "lightning" | "electric" | "електрика" => "Електрика".to_string(),
         "psychic" | "психіка" => "Психіка".to_string(),
-        "fighting" | "бойовий" => "Бойовий".to_string(),
+        "fighting" | "бойовий" | "бій" => "Бойовий".to_string(),
         "darkness" | "темрява" => "Темрява".to_string(),
         "metal" | "метал" => "Метал".to_string(),
         "fairy" | "фея" => "Фея".to_string(),
