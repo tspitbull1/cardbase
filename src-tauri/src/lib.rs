@@ -2018,8 +2018,9 @@ fn generate_deck_in_conn(
         }
     }
 
-    // 3. Basic Energy: Basic Energy is unlimited, but the selected printing must obey
-    // the same format/year pool. Dragon and Colorless decks may use any Basic Energy type.
+    // 3. Basic Energy: unlimited copies and exempt from the Pokémon/Trainer year window.
+    // The printing still has to be legal in the selected format. Dragon and Colorless
+    // decks may use any Basic Energy type.
     let current_sum = poke_added + tr_added;
     let energy_need = target_total.saturating_sub(current_sum);
     let mut en_added = 0;
@@ -2057,6 +2058,11 @@ fn generate_deck_in_conn(
                     return Ok(None);
                 }
                 let placeholders = vec!["?"; names.len()].join(", ");
+                let energy_where = if mode == "prerelease" {
+                    format_deck_where("standard")
+                } else {
+                    format_deck_where(&mode)
+                };
                 let sql = format!(
                     "SELECT c.id, COALESCE(c.name_uk, c.name_en, ''), COALESCE(c.name_en, ''), \
                  COALESCE(c.set_name_ua, c.set_name_en, '') || ' #' || COALESCE(c.card_number, '') \
@@ -2066,10 +2072,10 @@ fn generate_deck_in_conn(
                    AND ({}) \
                  ORDER BY CASE WHEN LOWER(TRIM(COALESCE(c.name_en, ''))) LIKE 'basic %' THEN 0 ELSE 1 END, RANDOM() \
                  LIMIT 1",
-                    placeholders, common_where
+                    placeholders, energy_where
                 );
-                let mut params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
-                params.extend_from_slice(&year_params);
+                // Do not append year_params: Basic Energy can be an older printing.
+                let params: Vec<SqlValue> = names.iter().cloned().map(SqlValue::Text).collect();
                 match conn.query_row(&sql, params_from_iter(params), |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -3093,11 +3099,17 @@ mod tests {
               AND NOT ({}) AND NOT ({})"#,
             reprint, TOURNAMENT_ILLEGAL_SQL
         );
-        let sql = format!("SELECT COUNT(*) FROM cards c WHERE {}", stale_where);
+        // Raw catalog metadata may retain historical labels; they must not leak into
+        // the currently legal Standard pool without a qualifying current reprint.
+        let standard_pool = format_deck_where("standard");
+        let sql = format!(
+            "SELECT COUNT(*) FROM cards c WHERE ({}) AND ({})",
+            stale_where, standard_pool
+        );
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
         let stale_ids_sql = format!(
-            "SELECT GROUP_CONCAT(id, ',') FROM (SELECT c.id FROM cards c WHERE {} LIMIT 30)",
-            stale_where
+            "SELECT GROUP_CONCAT(id, ',') FROM (SELECT c.id FROM cards c WHERE ({}) AND ({}) LIMIT 30)",
+            stale_where, standard_pool
         );
         let stale_ids: String = conn
             .query_row(&stale_ids_sql, [], |row| row.get(0))
@@ -3118,13 +3130,14 @@ mod tests {
                WHERE CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) BETWEEN 1900 AND 2010
                  AND (LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"expanded":true%'
                       OR LOWER(REPLACE(COALESCE(c.legalities_json, ''), ' ', '')) LIKE '%"expanded":"legal"%')
-                 AND NOT ({}) AND NOT ({})"#,
-            reprint, TOURNAMENT_ILLEGAL_SQL
+                 AND NOT ({}) AND NOT ({})
+                 AND ({})"#,
+            reprint, TOURNAMENT_ILLEGAL_SQL, format_deck_where("expanded")
         );
         let stale_count: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
         assert_eq!(
             stale_count, 0,
-            "catalog contains {} pre-Black & White Expanded-legal cards without an identical Black & White+ reprint",
+            "pre-Black & White prints without a qualifying reprint leaked into the Expanded legal pool: {}",
             stale_count
         );
     }
@@ -3766,6 +3779,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std_deck.total_cards, 60);
+        assert_eq!(std_deck.energy_count, 14, "balanced Standard deck should fill its remaining slots with Basic Energy");
+        assert!(std_deck.entries.iter().any(|entry| entry.category == "energy" && entry.count == 14),
+            "Basic Energy must be selectable even when its printing predates the Pokémon/Trainer year filter");
         assert_evolution_prerequisites(&std_deck);
         assert!(
             std_deck.entries.iter().all(|e| {
