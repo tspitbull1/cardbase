@@ -997,6 +997,47 @@ fn deck_copy_group(name: &str) -> String {
     }
 }
 
+
+fn expanded_banned_card(name: &str, set_name: &str, card_number: &str) -> bool {
+    let name = normalized_card_name(name);
+    let set_name = normalized_card_name(set_name);
+    let number = card_number.trim().split('/').next().unwrap_or("").to_lowercase();
+    let number = number.trim_start_matches('0').to_string();
+    let is_num = |n: &str| number == n;
+    match name.as_str() {
+        "lysandre's trump card" => set_name.contains("phantom forces") && (is_num("99") || is_num("118")),
+        "archeops" => (set_name.contains("noble victories") && is_num("67")) || (set_name.contains("dark explorers") && is_num("110")),
+        "forest of giant plants" => set_name.contains("ancient origins") && is_num("74"),
+        "ghetsis" => set_name.contains("plasma freeze") && (is_num("101") || is_num("115")),
+        "hex maniac" => set_name.contains("ancient origins") && (is_num("75") || is_num("75a")),
+        "puzzle of time" => set_name.contains("breakpoint") && is_num("109"),
+        "delinquent" => set_name.contains("breakpoint") && (is_num("98") || is_num("98a") || is_num("98b")),
+        "maxie's hidden ball trick" => set_name.contains("primal clash") && (is_num("133") || is_num("158")),
+        "unown" => set_name.contains("lost thunder") && (is_num("90") || is_num("91")),
+        "jessie & james" => set_name.contains("hidden fates") && (is_num("58") || is_num("68")),
+        "chip-chip ice axe" => set_name.contains("unbroken bonds") && is_num("165"),
+        "flabebe" => set_name.contains("forbidden light") && is_num("83"),
+        "island challenge amulet" => set_name.contains("cosmic eclipse") && (is_num("194") || is_num("265")),
+        "lt. surge's strategy" => (set_name.contains("unbroken bonds") && is_num("178")) || (set_name.contains("hidden fates") && is_num("60")),
+        "marshadow" => (set_name.contains("shining legends") && is_num("45")) || number == "sm85",
+        "mismagius" => set_name.contains("unbroken bonds") && is_num("78"),
+        "red card" => ((set_name == "xy" || set_name.contains("xy")) && is_num("124")) || (set_name.contains("generations") && is_num("71")),
+        "reset stamp" => set_name.contains("unified minds") && (is_num("206") || is_num("206a") || is_num("253")),
+        "milotic" => set_name.contains("flashfire") && is_num("23"),
+        "oranguru" => set_name.contains("ultra prism") && is_num("114"),
+        "sableye" => set_name.contains("dark explorers") && is_num("62"),
+        "shaymin-ex" => set_name.contains("roaring skies") && (is_num("77") || is_num("77a") || is_num("106")),
+        "scoop up net" => set_name.contains("rebel clash") && (is_num("165") || is_num("207")),
+        "duskull" => set_name.contains("cosmic eclipse") && is_num("83"),
+        "flapple" => (set_name.contains("rebel clash") && is_num("22"))
+            || (set_name.contains("shining fates") && number == "sv013")
+            || (set_name.contains("astral radiance") && number == "tg02")
+            || (set_name.contains("promo") && number == "swsh022"),
+        "medicham v" => set_name.contains("evolving skies") && (is_num("83") || is_num("185") || is_num("186")),
+        _ => false,
+    }
+}
+
 fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date: &str) -> bool {
     let name = normalized_card_name(name);
     let set_name = normalized_card_name(set_name);
@@ -1032,7 +1073,10 @@ fn glc_banned_card(name: &str, set_name: &str, card_number: &str, _release_date:
 fn format_legal_print_sql(mode: &str) -> String {
     match mode {
         "standard" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"standard\": \"legal\"%')) )".to_string(),
-        "expanded" => "( (UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\"expanded\": \"legal\"%')) )".to_string(),
+        "expanded" => format!(
+            "(((UPPER(TRIM(COALESCE(regulation_mark, ''))) IN ('D','E','F','G','H','I','J')) OR (TRIM(COALESCE(regulation_mark, '')) = '' AND CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND (LOWER(COALESCE(legalities_json, '')) LIKE '%\\\"expanded\\\": true%' OR LOWER(COALESCE(legalities_json, '')) LIKE '%\\\"expanded\\\": \\\"legal\\\"%'))) AND NOT ({}))",
+            EXPANDED_BAN_SQL
+        ),
         "glc" => format!("(CAST(SUBSTR(COALESCE(release_date, ''), 1, 4) AS INTEGER) >= 2011 AND NOT ({}) AND NOT ({}))", GLC_BAN_SQL, RULE_BOX_SQL),
         _ => "1=1".to_string(),
     }
@@ -1067,6 +1111,8 @@ fn format_deck_where(mode: &str) -> String {
     let reprint = reprint_equivalent_sql(&legal_print);
     if mode == "glc" {
         format!("(({}) OR ({})) AND NOT ({}) AND NOT ({})", legal_print, reprint, GLC_BAN_SQL, RULE_BOX_SQL)
+    } else if mode == "expanded" {
+        format!("(({}) OR ({})) AND NOT ({})", legal_print, reprint, EXPANDED_BAN_SQL)
     } else {
         format!("(({}) OR ({}))", legal_print, reprint)
     }
