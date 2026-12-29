@@ -3947,9 +3947,10 @@ mod tests {
                 .any(|u| u == "https://assets.tcgdex.net/en/sv/sv08.5/015/high.webp")
         );
         let rsv = offline_cache::build_tcgdex_image_candidates("rsv10pt5", "4");
-        assert!(rsv
-            .iter()
-            .any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp"));
+        assert!(
+            rsv.iter()
+                .any(|u| u == "https://assets.tcgdex.net/en/sv/sv10.5w/004/high.webp")
+        );
 
         assert!(offline_cache::is_no_scan_set("me55c"));
         assert!(offline_cache::is_no_scan_set("mcd14"));
