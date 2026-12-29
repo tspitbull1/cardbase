@@ -2771,7 +2771,9 @@ mod tests {
         let legal_print = format_legal_print_sql("standard");
         let reprint = reprint_equivalent_sql(&legal_print);
         let stale_where = format!(
-            "UPPER(TRIM(COALESCE(c.regulation_mark, ''))) NOT IN ('H','I','J','NONE','NULL') \
+            "((UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('A','B','C','D','E','F','G')) OR \
+              (UPPER(TRIM(COALESCE(c.regulation_mark, ''))) IN ('','NONE','NULL') AND \
+               CAST(COALESCE(NULLIF(SUBSTR(COALESCE(c.release_date, ''), 1, 4), ''), c.release_year, '0') AS INTEGER) < 2024)) \
              AND (LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": true%' \
                   OR LOWER(COALESCE(c.legalities_json, '')) LIKE '%\"standard\": \"legal\"%') \
              AND NOT ({})",
