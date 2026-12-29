@@ -330,10 +330,10 @@ function sameFunctionalCardText(a: any, b: any): boolean {
   for (const field of fields) {
     const av = String(a?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     const bv = String(b?.[field] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (av || bv) hasComparableText = true;
+    if (field !== "card_subtype_en" && (av || bv)) hasComparableText = true;
     if (av !== bv) return false;
   }
-  return hasComparableText;
+  return hasComparableText || normalizedCardName(a?.supertype) === "energy";
 }
 
 function cardSetName(c: any): string {
@@ -423,6 +423,7 @@ function isFormatLegal(c: any, format: "standard" | "expanded" | "glc", allCards
     const mark = String(card?.regulation_mark || "").trim().toUpperCase();
     if (mark && mark !== "NONE" && mark !== "NULL") return marks.has(mark);
     if (format === "expanded" && getCardYear(card) < 2011) return false;
+    if (format === "standard" && getCardYear(card) < 2024) return false;
     return isLegalityAllowed(card, format);
   };
   if (hasLegalPrint(c)) return true;
