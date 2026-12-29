@@ -859,6 +859,8 @@ export function buildWebDeck(
   }
 
   const forbidRuleBox = isGlc || archetype === "no_rulebox";
+  const supNeed = Math.floor(targetTrainer / 3);
+  const itemNeed = targetTrainer - supNeed;
   const yearFrom = req.year_from && req.year_from > 1990 ? Number(req.year_from) : null;
   const yearTo = req.year_to && req.year_to > 1990 ? Number(req.year_to) : null;
   if (yearFrom && yearTo && yearFrom > yearTo) throw new Error("Початковий рік не може бути більшим за кінцевий");
@@ -902,6 +904,7 @@ export function buildWebDeck(
   const nameCounts = new Map<string, number>();
   const groupCounts = new Map<string, number>();
   const groupNameChoices = new Map<string, string>();
+  const requiredTrainerNames = new Set<string>();
   const selectedPokemonNames = new Set<string>();
   let aceSpecUsed = false;
   let radiantUsed = false;
@@ -916,6 +919,10 @@ export function buildWebDeck(
     if (needed <= 0 || pool.length === 0) return 0;
     let added = 0;
     const ordered = orderCandidates(pool, favs, preferFavorites);
+    if (category === "trainer") {
+      ordered.sort((a, b) => Number(requiredTrainerNames.has(normalizedCardName(b.name_en))) -
+        Number(requiredTrainerNames.has(normalizedCardName(a.name_en))));
+    }
 
     for (const c of ordered) {
       if (added >= needed) break;
@@ -925,10 +932,18 @@ export function buildWebDeck(
       if (category === "pokemon") {
         const stage = String(c.stage || "").trim().toLowerCase();
         const parent = normalizedCardName(c.evolves_from || "");
-        const isEvolution = /stage 1|stage 2|стадія 1|стадія 2|vmax|vstar|mega/.test(stage);
         const isRestored = stage.includes("restored") || stage.includes("відновлен");
+        const isEvolution = /stage 1|stage 2|стадія 1|стадія 2|vmax|vstar|mega/.test(stage) || isRestored;
         if (isEvolution && !parent) continue;
-        if (parent && !selectedPokemonNames.has(parent) && !isRestored) continue;
+        if (parent && !selectedPokemonNames.has(parent)) {
+          if (!isRestored || (!requiredTrainerNames.has(parent) && requiredTrainerNames.size >= itemNeed)) continue;
+          const fossilExists = commonPool.some((candidate) =>
+            isTrainerCard(candidate) && !isSupporterTrainer(candidate) &&
+            normalizedCardName(candidate.name_en || candidate.name_uk || candidate.name_ua || "") === parent
+          );
+          if (!fossilExists) continue;
+          requiredTrainerNames.add(parent);
+        }
       }
 
       const flags = isOnePerDeckFlags(c);
@@ -1008,14 +1023,18 @@ export function buildWebDeck(
   }
 
   const copiesTrainer = isGlc ? 1 : 2;
-  const supNeed = Math.floor(targetTrainer / 3);
-  const itemNeed = targetTrainer - supNeed;
   const commonTrainers = commonPool.filter(isTrainerCard);
   let trAdded = addCardsFromPool(commonTrainers.filter(isSupporterTrainer), supNeed, "trainer", copiesTrainer);
   trAdded += addCardsFromPool(commonTrainers.filter((c) => !isSupporterTrainer(c)), itemNeed, "trainer", copiesTrainer);
   if (trAdded < targetTrainer) trAdded += addCardsFromPool(commonTrainers, targetTrainer - trAdded, "trainer", copiesTrainer);
   if (trAdded !== targetTrainer) {
     throw new Error(\`Недостатньо легальних карт Тренерів: \${trAdded}/\${targetTrainer}. Послабте фільтри року.\`);
+  }
+
+  for (const requiredName of requiredTrainerNames) {
+    if (!entries.some((entry) => entry.category === "trainer" && normalizedCardName(entry.name_en) === requiredName)) {
+      throw new Error(`Для Restored Pokémon потрібна карта-предмет: ${requiredName}`);
+    }
   }
 
   const energyNeed = targetTotal - (pokeAdded + trAdded);
