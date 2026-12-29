@@ -929,6 +929,7 @@ export function buildWebDeck(
       const normName = normalizedCardName(c.name_en || c.name_uk || c.name_ua || "");
       if (!normName) continue;
 
+      let requiredParent: string | null = null;
       if (category === "pokemon") {
         const stage = String(c.stage || "").trim().toLowerCase();
         const parent = normalizedCardName(c.evolves_from || "");
@@ -942,7 +943,7 @@ export function buildWebDeck(
             normalizedCardName(candidate.name_en || candidate.name_uk || candidate.name_ua || "") === parent
           );
           if (!fossilExists) continue;
-          requiredTrainerNames.add(parent);
+          requiredParent = parent;
         }
       }
 
@@ -977,6 +978,7 @@ export function buildWebDeck(
         selectedPokemonNames.add(normName);
         const localName = normalizedCardName(c.name_uk || c.name_ua || "");
         if (localName) selectedPokemonNames.add(localName);
+        if (requiredParent) requiredTrainerNames.add(requiredParent);
       }
 
       const existing = entries.find((e) => e.card_id === c.id);
