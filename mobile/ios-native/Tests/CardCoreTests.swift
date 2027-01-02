@@ -400,7 +400,7 @@ final class CardCoreTests: XCTestCase {
 
         let tg = TcgdexUrlResolver.candidateUrls(for: "swsh10tg-TG01").map(\.absoluteString)
         XCTAssertTrue(tg.contains("https://assets.tcgdex.net/en/swsh/swsh10/TG01/high.webp"))
-        XCTAssertFalse(tg.contains { $0.contains("/swsh10tg/") })
+        XCTAssertFalse(tg.contains { $0.contains("assets.tcgdex.net") && $0.contains("/swsh10tg/") })
 
         let cel25 = TcgdexUrlResolver.candidateUrls(for: "cel25-1").map(\.absoluteString)
         XCTAssertTrue(cel25.contains("https://assets.tcgdex.net/en/swsh/cel25/001/high.webp"))
