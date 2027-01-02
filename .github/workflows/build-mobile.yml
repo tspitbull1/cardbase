@@ -648,7 +648,7 @@ jobs:
           echo "--- TAURI CRASH BUFFER ---" >> emu-results/tauri_logcat.txt
           adb logcat -d -b crash >> emu-results/tauri_logcat.txt 2>&1
           echo "--- TAURI FILTERED LOGCAT ---" >> emu-results/tauri_logcat.txt
-          adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|Exception|OutOfMemoryError|CSP|Error|WebView" | tail -n 250 >> emu-results/tauri_logcat.txt 2>&1
+          adb logcat -d | grep -iE "guppylm|tauri|wry|chromium|CONSOLE|AndroidRuntime|FATAL|RustStdoutStderr|OutOfMemoryError|lmkd|lowmemorykiller|SandboxedProcess|WebView" | tail -n 300 >> emu-results/tauri_logcat.txt 2>&1
 
           if [ -z "$TAURI_PID" ]; then
             echo "::error::Tauri app process is not running!"

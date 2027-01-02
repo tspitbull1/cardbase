@@ -61,26 +61,42 @@ async function readCatalogFromIdb(): Promise<any[] | null> {
   });
 }
 
+let idbWriteInFlight: Promise<void> | null = null;
+
 async function writeCatalogToIdb(cards: any[]): Promise<void> {
-  const db = await openCatalogIdb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).put({ version: WEB_CATALOG_VERSION, cards }, "cards");
-      tx.oncomplete = () => {
+  if (isTauriEnv) return;
+  if (idbWriteInFlight) {
+    await idbWriteInFlight.catch(() => {});
+  }
+  const run = (async () => {
+    const db = await openCatalogIdb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({ version: WEB_CATALOG_VERSION, cards }, "cards");
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve();
+        };
+      } catch {
         db.close();
         resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
+      }
+    });
+  })();
+  idbWriteInFlight = run;
+  try {
+    await run;
+  } finally {
+    if (idbWriteInFlight === run) {
+      idbWriteInFlight = null;
     }
-  });
+  }
 }
 
 async function decodeCatalogResponse(resp: Response): Promise<any[]> {
@@ -115,7 +131,7 @@ async function decodeCatalogResponse(resp: Response): Promise<any[]> {
 let webCardsCache: any[] | null = null;
 let webCardsLoading: Promise<any[]> | null = null;
 
-async function refreshNbuPricesInPlace(cards: any[]): Promise<void> {
+async function refreshNbuPricesInPlace(cards: any[], persistAfterUpdate = true): Promise<boolean> {
   try {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
@@ -135,12 +151,16 @@ async function refreshNbuPricesInPlace(cards: any[]): Promise<void> {
           }
         }
         // Зберігаємо оновлені ціни НБУ назад у IndexedDB, щоб кеш залишався актуальним
-        writeCatalogToIdb(cards).catch(() => {});
+        if (persistAfterUpdate) {
+          writeCatalogToIdb(cards).catch(() => {});
+        }
+        return true;
       }
     }
   } catch {
     // Якщо офлайн або таймаут — залишаємо ціни з бази
   }
+  return false;
 }
 
 async function loadWebCards(): Promise<any[]> {
@@ -149,7 +169,9 @@ async function loadWebCards(): Promise<any[]> {
 
   webCardsLoading = (async (): Promise<any[]> => {
     let cards: any[];
-    const cached = await readCatalogFromIdb();
+    // У Tauri Mobile каталог cards_web.json.gz уже вшитий локально в APK;
+    // дублювати ~50 МБ об'єктів у WebView IndexedDB зайве і перевантажує RAM рендерера Android.
+    const cached = isTauriEnv ? null : await readCatalogFromIdb();
 
     if (cached) {
       cards = cached;
@@ -192,13 +214,20 @@ async function loadWebCards(): Promise<any[]> {
       } else {
         cards = loaded;
       }
-      // Зберігаємо розпакований каталог в IndexedDB для миттєвого повторного старту
-      writeCatalogToIdb(cards).catch(() => {});
     }
 
     webCardsCache = cards;
-    // Оновлюємо курс НБУ у фоні, не блокуючи перше відображення картки
-    refreshNbuPricesInPlace(cards).catch(() => {});
+    // Оновлюємо курс НБУ у фоні, не блокуючи перше відображення картки.
+    // На холодному старті Веб/PWA пишемо в IndexedDB лише ОДИН раз (після NBU), без накладання двох 50 МБ записів.
+    if (cached) {
+      refreshNbuPricesInPlace(cards, true).catch(() => {});
+    } else {
+      refreshNbuPricesInPlace(cards, false)
+        .finally(() => {
+          writeCatalogToIdb(cards).catch(() => {});
+        })
+        .catch(() => {});
+    }
     return cards;
   })().catch((err) => {
     webCardsLoading = null;
