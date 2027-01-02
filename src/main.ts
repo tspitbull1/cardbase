@@ -9,12 +9,47 @@ interface SearchItem {
   label: string;
 }
 
+function escapeHtml(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  return String(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const ENERGY_COST_UA: Record<string, string> = {
+  fire: "Вогонь",
+  water: "Вода",
+  grass: "Трава",
+  lightning: "Електрика",
+  psychic: "Психіка",
+  "психокинез": "Психіка",
+  fighting: "Бій",
+  darkness: "Темрява",
+  metal: "Метал",
+  fairy: "Фея",
+  dragon: "Дракон",
+  colorless: "Безбарвна",
+  free: "Безкоштовно",
+};
+
+function formatEnergyCostToken(tok: unknown): string {
+  const raw = String(tok ?? "").trim();
+  if (!raw) return "";
+  return ENERGY_COST_UA[raw.toLowerCase()] || raw;
+}
+
+const RULES_SUMMARY_HEADER_RE = /^(?:Покемон|Тренер|Енергія):\s*[^.]+?(?:\([^)]*HP:[^)]*\))?\.\s*/i;
+
+const isMobileDevice =
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isDesktopTauri = isTauriEnv && !isMobileDevice;
+const isMobileTauri = isTauriEnv && isMobileDevice;
+
 async function initGuppyViewer() {
-  const isMobileDevice =
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const isDesktopTauri = isTauriEnv && !isMobileDevice;
-  const isMobileTauri = isTauriEnv && isMobileDevice;
   document.body.classList.toggle("tauri-app", isDesktopTauri);
   document.body.classList.toggle("mobile-tauri", isMobileTauri);
   if (!isTauriEnv && "serviceWorker" in navigator) {
@@ -635,6 +670,19 @@ async function initGuppyViewer() {
 
   const renderCardData = async (card: any, preloadedTex?: Texture) => {
     const myGen = ++renderGeneration;
+    const prevCardId = currentCard?.id ? String(currentCard.id) : "";
+    const nextCardId = card?.id ? String(card.id) : "";
+    if (prevCardId !== nextCardId) {
+      const w = window as any;
+      if (!w.__guppySlideshowAnimating) {
+        gsap.killTweensOf(cardRoot.scale);
+        w.__guppyIsFlipping = false;
+        cardRoot.scale.x = Math.abs(cardRoot.scale.y || cardRoot.scale.x || 1);
+      }
+      isFlipped = false;
+      frontContainer.visible = true;
+      backContainer.visible = false;
+    }
     currentCard = card;
     const c = card;
     const meta = c.all_meta || c.allMeta || {};
@@ -671,26 +719,26 @@ async function initGuppyViewer() {
     if (transTitle) {
       transTitle.innerHTML = `
         <div class="trans-title-wrap">
-          <div>${mainTitle}${subTitle}</div>
-          ${setFullLine ? `<div class="trans-set-line">${setFullLine}</div>` : ""}
+          <div>${escapeHtml(mainTitle)}${escapeHtml(subTitle)}</div>
+          ${setFullLine ? `<div class="trans-set-line">${escapeHtml(setFullLine)}</div>` : ""}
         </div>
       `;
     }
 
-    // 4. Окремі бейджі: здоров'я (HP), стихія (types/primary_element) та підтип (card_subtype_ua)
+    // 4. Окремі бейджі: здоров'я (HP), стихія (primary_element/types) та підтип (card_subtype_ua)
     const hpRaw = cleanVal(meta["hp"]);
-    const typesRaw = cleanVal(meta["types"] || meta["primary_element"]).replace(/[\[\]"']/g, "");
+    const typesRaw = cleanVal(meta["primary_element"] || meta["types"]).replace(/[\[\]"']/g, "");
     const subtypeUa = cleanVal(meta["card_subtype_ua"]);
 
     let badgesHtml = "";
-    if (hpRaw && hpRaw !== "0") badgesHtml += `<span class="stat-badge hp">${hpRaw} HP</span>`;
-    if (typesRaw) badgesHtml += `<span class="stat-badge type">${typesRaw}</span>`;
-    if (subtypeUa) badgesHtml += `<span class="stat-badge subtype">${subtypeUa}</span>`;
+    if (hpRaw && hpRaw !== "0") badgesHtml += `<span class="stat-badge hp">${escapeHtml(hpRaw)} HP</span>`;
+    if (typesRaw) badgesHtml += `<span class="stat-badge type">${escapeHtml(typesRaw)}</span>`;
+    if (subtypeUa) badgesHtml += `<span class="stat-badge subtype">${escapeHtml(subtypeUa)}</span>`;
 
     const transBadge = document.getElementById("trans-badge");
     if (transBadge) {
       transBadge.className = "trans-badges-group";
-      transBadge.innerHTML = badgesHtml || `<span class="stat-badge subtype">${c.id}</span>`;
+      transBadge.innerHTML = badgesHtml || `<span class="stat-badge subtype">${escapeHtml(c.id)}</span>`;
     }
 
     const transBody = document.getElementById("trans-body");
@@ -717,11 +765,11 @@ async function initGuppyViewer() {
 
       let battleBarHtml = "";
       const battlePills: string[] = [];
-      if (weakStr) battlePills.push(`<span class="battle-pill weak">💥 Слабкість: ${weakStr}</span>`);
-      if (resistStr) battlePills.push(`<span class="battle-pill resist">🛡️ Опір: ${resistStr}</span>`);
-      if (retreatStr) battlePills.push(`<span class="battle-pill retreat">🏃 Відступ: ${retreatStr}</span>`);
-      if (regMarkStr) battlePills.push(`<span class="battle-pill">🏷️ Рег.: ${regMarkStr}</span>`);
-      if (artistStr) battlePills.push(`<span class="battle-pill">🎨 Ілюстратор: ${artistStr}</span>`);
+      if (weakStr) battlePills.push(`<span class="battle-pill weak">💥 Слабкість: ${escapeHtml(weakStr)}</span>`);
+      if (resistStr) battlePills.push(`<span class="battle-pill resist">🛡️ Опір: ${escapeHtml(resistStr)}</span>`);
+      if (retreatStr) battlePills.push(`<span class="battle-pill retreat">🏃 Відступ: ${escapeHtml(retreatStr)}</span>`);
+      if (regMarkStr) battlePills.push(`<span class="battle-pill">🏷️ Рег.: ${escapeHtml(regMarkStr)}</span>`);
+      if (artistStr) battlePills.push(`<span class="battle-pill">🎨 Ілюстратор: ${escapeHtml(artistStr)}</span>`);
       if (battlePills.length > 0) {
         battleBarHtml = `<div class="trans-battle-bar">${battlePills.join("")}</div>`;
       }
@@ -730,15 +778,17 @@ async function initGuppyViewer() {
         parsedAttacks.forEach((a) => {
           const dmgVal = cleanVal(a.damage);
           const dmgBadge = (dmgVal && dmgVal !== "0")
-            ? `[Шкода: <strong>${dmgVal}</strong>]`
+            ? `[Шкода: <strong>${escapeHtml(dmgVal)}</strong>]`
             : `[<strong>Ефект</strong>]`;
-          const costArr = Array.isArray(a.cost) ? a.cost : [];
-          const costBadge = costArr.length > 0 ? `<span class="attack-cost-tag">(${costArr.join(", ")})</span>` : "";
+          const costArr = (Array.isArray(a.cost) ? a.cost : [])
+            .map(formatEnergyCostToken)
+            .filter(Boolean);
+          const costBadge = costArr.length > 0 ? `<span class="attack-cost-tag">(${escapeHtml(costArr.join(", "))})</span>` : "";
 
           attacksHtml += `
             <div class="trans-attack">
-              <strong>⚔️ ${a.name || "Атака"}</strong> ${costBadge} ${dmgBadge}<br/>
-              <span>${a.text || "Без додаткового ефекту"}</span>
+              <strong>⚔️ ${escapeHtml(a.name || "Атака")}</strong> ${costBadge} ${dmgBadge}<br/>
+              <span>${escapeHtml(a.text || "Без додаткового ефекту")}</span>
             </div>
           `;
         });
@@ -746,31 +796,26 @@ async function initGuppyViewer() {
       attacksHtml = battleBarHtml + attacksHtml;
 
       let descText = cleanVal(c.rules_summary || c.rulesSummary || meta["rules_summary"]);
-      const supertypeStr = cleanVal(meta["supertype"] || c.supertype);
       if (descText.length > 0) {
+        // Вирізаємо дубльовану шапку "Покемон:/Тренер:/Енергія: ..." навіть для карт із 0 атак
+        descText = descText.replace(RULES_SUMMARY_HEADER_RE, "").trim();
         if (parsedAttacks.length > 0) {
-          // Вирізаємо дубльовану шапку "Покемон: ... (HP: ..., Тип: ...)." та перелік атак, які вже виведені вище
+          // Вирізаємо перелік атак, які вже виведені вище
           descText = descText
-            .replace(/^Покемон:\s*[^.]+?\([^)]*HP:[^)]*\)\.?\s*/i, "")
             .replace(/Атака\s*\[[^\]]+\][\s\S]*$/i, "")
             .replace(/^[.\s]+|[.\s]+$/g, "")
-            .trim();
-        } else if (supertypeStr === "Тренер" || supertypeStr === "Trainer" || supertypeStr === "Енергія" || supertypeStr === "Energy") {
-          // У базі частина карт Тренерів та Енергій починається з помилкової шапки "Покемон: <Назва>."
-          descText = descText
-            .replace(/^Покемон:\s*[^.]+?\.\s*/i, "")
             .trim();
         }
       }
       let bottomHtml = "";
       if (descText.length > 0) {
         const label = parsedAttacks.length > 0 ? "📜 Опис / Правило:" : "📜 Текст карти:";
-        bottomHtml = `<div class="trans-bottom-desc"><strong>${label}</strong><br/><span>${descText}</span></div>`;
+        bottomHtml = `<div class="trans-bottom-desc"><strong>${label}</strong><br/><span>${escapeHtml(descText)}</span></div>`;
       }
 
       // Опис з Покедексу (flavor_text_uk)
       const flavorUk = cleanVal(meta["flavor_text_uk"] || meta["flavor_text_ua"]);
-      const flavorHtml = flavorUk ? `<div class="trans-flavor-text">📖 ${flavorUk}</div>` : "";
+      const flavorHtml = flavorUk ? `<div class="trans-flavor-text">📖 ${escapeHtml(flavorUk)}</div>` : "";
 
       // 2. Ціна в гривнях перед USD
       const usdVal = cleanVal(meta["market_price_2026"] ?? meta["price_estimate_2026_usd"]);
@@ -827,10 +872,10 @@ async function initGuppyViewer() {
       if (!zoomLevels.includes(savedZoom)) savedZoom = 100;
 
       const miniStatsHtml = `<div class="trans-bottom-grid">
-        <div class="trans-mini-box price-box">${priceStr}</div>
-        <div class="trans-mini-box">💎 ${rarityLabel}</div>
-        ${foilStr ? `<div class="trans-mini-box foil-box">${foilStr}</div>` : ""}
-        ${dateStr ? `<div class="trans-mini-box">${dateStr}</div>` : ""}
+        <div class="trans-mini-box price-box">${escapeHtml(priceStr)}</div>
+        <div class="trans-mini-box">💎 ${escapeHtml(rarityLabel)}</div>
+        ${foilStr ? `<div class="trans-mini-box foil-box">${escapeHtml(foilStr)}</div>` : ""}
+        ${dateStr ? `<div class="trans-mini-box">${escapeHtml(dateStr)}</div>` : ""}
         <button id="trans-zoom-btn" class="trans-zoom-btn" type="button" title="Змінити розмір шрифту (25% - 200%)">🔍 ${savedZoom}%</button>
       </div>`;
 
@@ -981,6 +1026,7 @@ async function initGuppyViewer() {
     sets: string[];
     origins: string[];
     eras: string[];
+    supertypes: string[];
     subtypes: string[];
     elements: string[];
     rarities: string[];
@@ -1002,6 +1048,7 @@ async function initGuppyViewer() {
     sets: [],
     origins: [],
     eras: [],
+    supertypes: [],
     subtypes: [],
     elements: [],
     rarities: [],
@@ -1033,7 +1080,7 @@ async function initGuppyViewer() {
   const isFilterActive = (f: CardFilterState): boolean => {
     return Boolean(
       f.date_from || f.date_to || f.only_favorites || f.sort_by || f.dex_number ||
-      f.sets.length || f.origins.length || f.eras.length || f.subtypes.length ||
+      f.sets.length || f.origins.length || f.eras.length || f.supertypes.length || f.subtypes.length ||
       f.elements.length || f.rarities.length || f.foils.length || f.artists.length ||
       f.stages.length || f.variants.length || f.legalities.length ||
       f.game_rules.length || f.reg_marks.length
@@ -1066,11 +1113,33 @@ async function initGuppyViewer() {
       ev.stopPropagation();
       if (!currentCard?.id) return;
       try {
-        const res = await invoke<number>("toggle_favorite", { cardId: currentCard.id });
+        const toggledId = String(currentCard.id);
+        const res = await invoke<number>("toggle_favorite", { cardId: toggledId });
         const isFav = res === 1;
         if (currentCard.all_meta) currentCard.all_meta.is_favorite = res;
+        if (currentCard.allMeta) currentCard.allMeta.is_favorite = res;
+        currentCard.is_favorite = res;
         favBtn!.innerText = isFav ? "⭐" : "☆";
         favBtn!.classList.toggle("is-fav", isFav);
+
+        // Синхронізуємо is_favorite у буфері наперед і прибираємо видалені з колекції картки
+        for (const entry of prefetchQueue) {
+          if (String(entry.card?.id || "") === toggledId) {
+            if (entry.card.all_meta) entry.card.all_meta.is_favorite = res;
+            if (entry.card.allMeta) entry.card.allMeta.is_favorite = res;
+            entry.card.is_favorite = res;
+          }
+        }
+        if (activeFilter.only_favorites && !isFav) {
+          prefetchQueue = prefetchQueue.filter((entry) => {
+            const entryId = String(entry.card?.id || "");
+            const meta = entry.card?.all_meta || entry.card?.allMeta || {};
+            const entryFav = Number(meta.is_favorite ?? entry.card?.is_favorite ?? 0) === 1;
+            return entryId !== toggledId && entryFav;
+          });
+          syncProtectedKeys();
+          schedulePrefetchTopUp(20);
+        }
       } catch (err) {
         console.error("Помилка toggle_favorite:", err);
       }
@@ -1124,12 +1193,61 @@ async function initGuppyViewer() {
 
   const getFilterSignature = (): string => {
     if (activeDeckBrowseIds.length > 0) {
-      return `deck:${activeDeckBrowseIds.length}:${activeDeckBrowseIds[0]}:${activeDeckBrowseIds[activeDeckBrowseIds.length - 1]}`;
+      return `deck:${activeDeckBrowseIds.join(",")}`;
     }
     if (isFilterActive(activeFilter)) {
       return `filter:${JSON.stringify(activeFilter)}`;
     }
     return "all";
+  };
+
+  const ensureDeckBrowseBadge = (): HTMLButtonElement | null => {
+    let pill = document.getElementById("deck-browse-pill") as HTMLButtonElement | null;
+    if (pill) return pill;
+    const host = document.querySelector(".search-box") || document.getElementById("hud-shell");
+    if (!host) return null;
+    pill = document.createElement("button");
+    pill.id = "deck-browse-pill";
+    pill.type = "button";
+    pill.className = "action-btn";
+    pill.style.cssText =
+      "display:none; padding:0 7px; height:26px; font-size:10.5px; font-weight:600; border-color:rgba(250,204,21,0.65); background:rgba(250,204,21,0.16); color:#fde047; flex-shrink:0;";
+    pill.title = "Активний режим перегляду колоди — натисніть ✕, щоб вийти";
+    pill.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      exitDeckBrowseMode();
+    });
+    host.appendChild(pill);
+    return pill;
+  };
+
+  const updateDeckBrowseBadge = () => {
+    const pill = ensureDeckBrowseBadge();
+    if (!pill) return;
+    const wasVisible = pill.style.display !== "none";
+    if (activeDeckBrowseIds.length > 0) {
+      pill.textContent = `🎴 Колода (${activeDeckBrowseIds.length}) ✕`;
+      pill.style.display = "inline-flex";
+    } else {
+      pill.style.display = "none";
+    }
+    const nowVisible = pill.style.display !== "none";
+    if (wasVisible !== nowVisible) {
+      resetToCenter();
+    }
+  };
+
+  const exitDeckBrowseMode = () => {
+    const hadDeck = activeDeckBrowseIds.length > 0;
+    activeDeckBrowseIds = [];
+    activeDeckBrowseIdx = 0;
+    if (hadDeck) {
+      clearPrefetchQueue();
+      prefetchSignature = getFilterSignature();
+      schedulePrefetchTopUp(20);
+    }
+    updateDeckBrowseBadge();
   };
 
   const getCardPreviewMeta = (card: any) => {
@@ -1653,15 +1771,14 @@ async function initGuppyViewer() {
       const translateMetaVal = (s: string) =>
         s.replace(/\b(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal|Fairy|Dragon|Colorless|Pokémon|Trainer|Energy)\b/g, (m) => uaElemMap[m] || m);
 
-      const cardSupertype = String(meta["supertype"] ?? c["supertype"] ?? "").trim();
       let itemsHtml = "";
       for (const [key, label, fullWidth] of fieldLabels) {
         let val = meta[key] ?? c[key];
         if (val === null || val === undefined) continue;
         let strVal = String(val).trim();
         if (!strVal || strVal === "None" || strVal === "null") continue;
-        if (key === "rules_summary" && (cardSupertype === "Тренер" || cardSupertype === "Trainer" || cardSupertype === "Енергія" || cardSupertype === "Energy")) {
-          strVal = strVal.replace(/^Покемон:\s*[^.]+?\.\s*/i, "").trim();
+        if (key === "rules_summary") {
+          strVal = strVal.replace(RULES_SUMMARY_HEADER_RE, "").trim();
           if (!strVal) continue;
         }
         if (key === "price_estimate_2026_uah") strVal = `${strVal} грн`;
@@ -1670,8 +1787,8 @@ async function initGuppyViewer() {
 
         itemsHtml += `
           <div class="meta-item${fullWidth ? " full-width" : ""}">
-            <div class="meta-label">${label}</div>
-            <div class="meta-value">${strVal}</div>
+            <div class="meta-label">${escapeHtml(label)}</div>
+            <div class="meta-value">${escapeHtml(strVal)}</div>
           </div>
         `;
       }
@@ -1705,11 +1822,11 @@ async function initGuppyViewer() {
         });
         if (posIdx === -1) posIdx = 0;
         const highlightedChain = evoChain
-          .map((step, idx) => (idx === posIdx ? `<strong style="color:#fde047;">${step}</strong>` : step))
+          .map((step, idx) => (idx === posIdx ? `<strong style="color:#fde047;">${escapeHtml(step)}</strong>` : escapeHtml(step)))
           .join(" → ");
         extraKnowledgeHtml += `
           <div class="meta-item full-width" style="border-left: 3px solid #38bdf8;">
-            <div class="meta-label">🧬 Еволюція (${posIdx + 1}/${evoChain.length})${stageVal ? ` • ${stageVal}` : ""}${levelVal ? ` • Рівень ${levelVal}` : ""}</div>
+            <div class="meta-label">🧬 Еволюція (${posIdx + 1}/${evoChain.length})${stageVal ? ` • ${escapeHtml(stageVal)}` : ""}${levelVal ? ` • Рівень ${escapeHtml(levelVal)}` : ""}</div>
             <div class="meta-value">${highlightedChain}</div>
           </div>
         `;
@@ -1717,7 +1834,7 @@ async function initGuppyViewer() {
         extraKnowledgeHtml += `
           <div class="meta-item">
             <div class="meta-label">🧬 Стадія / Рівень</div>
-            <div class="meta-value">${[stageVal, levelVal ? `LV.${levelVal}` : ""].filter(Boolean).join(" • ")}</div>
+            <div class="meta-value">${escapeHtml([stageVal, levelVal ? `LV.${levelVal}` : ""].filter(Boolean).join(" • "))}</div>
           </div>
         `;
       }
@@ -1733,11 +1850,11 @@ async function initGuppyViewer() {
         const resistTxt = resistCard && resistCard !== "Немає" ? resistCard : "Немає";
         extraKnowledgeHtml += `
           <div class="meta-item full-width" style="border-left: 3px solid #f97316;">
-            <div class="meta-label">⚔️ Бойова матриця стихії (${elem || "Не вказано"})</div>
+            <div class="meta-label">⚔️ Бойова матриця стихії (${escapeHtml(elem || "Не вказано")})</div>
             <div class="meta-value" style="line-height:1.5;">
-              <div>🟢 <strong>Ефективний проти:</strong> ${strongTxt}</div>
-              <div>🔴 <strong>Вразливий проти:</strong> ${weakTxt}</div>
-              <div>🔵 <strong>Опір (стійкість):</strong> ${resistTxt}</div>
+              <div>🟢 <strong>Ефективний проти:</strong> ${escapeHtml(strongTxt)}</div>
+              <div>🔴 <strong>Вразливий проти:</strong> ${escapeHtml(weakTxt)}</div>
+              <div>🔵 <strong>Опір (стійкість):</strong> ${escapeHtml(resistTxt)}</div>
             </div>
           </div>
         `;
@@ -1750,7 +1867,7 @@ async function initGuppyViewer() {
           extraKnowledgeHtml += `
             <div class="meta-item">
               <div class="meta-label">📖 Національний Покедекс</div>
-              <div class="meta-value">${dexArr.map((n: number) => `#${String(n).padStart(3, "0")}`).join(", ")}</div>
+              <div class="meta-value">${escapeHtml(dexArr.map((n: number) => `#${String(n).padStart(3, "0")}`).join(", "))}</div>
             </div>
           `;
         }
@@ -1769,7 +1886,7 @@ async function initGuppyViewer() {
           extraKnowledgeHtml += `
             <div class="meta-item full-width">
               <div class="meta-label">🖨️ Доступні варіанти друку</div>
-              <div class="meta-value">${varLabels.join(" • ")}</div>
+              <div class="meta-value">${escapeHtml(varLabels.join(" • "))}</div>
             </div>
           `;
         }
@@ -1787,7 +1904,7 @@ async function initGuppyViewer() {
           extraKnowledgeHtml += `
             <div class="meta-item full-width">
               <div class="meta-label">⚖️ Турнірна легальність</div>
-              <div class="meta-value">${legParts.join("  |  ")}</div>
+              <div class="meta-value">${escapeHtml(legParts.join("  |  "))}</div>
             </div>
           `;
         }
@@ -1799,8 +1916,8 @@ async function initGuppyViewer() {
         if (anc && anc.name) {
           extraKnowledgeHtml += `
             <div class="meta-item full-width" style="border-left: 3px solid #a855f7;">
-              <div class="meta-label">🏛️ Древня риса (${anc.name})</div>
-              <div class="meta-value">${anc.text || ""}</div>
+              <div class="meta-label">🏛️ Древня риса (${escapeHtml(anc.name)})</div>
+              <div class="meta-value">${escapeHtml(anc.text || "")}</div>
             </div>
           `;
         }
@@ -1838,7 +1955,7 @@ async function initGuppyViewer() {
           extraKnowledgeHtml += `
             <div class="meta-item full-width">
               <div class="meta-label">📈 Ринкові котирування за варіантами друку</div>
-              <div class="meta-value">${priceLines.join(" • ")}</div>
+              <div class="meta-value">${escapeHtml(priceLines.join(" • "))}</div>
             </div>
           `;
         }
@@ -1914,6 +2031,7 @@ async function initGuppyViewer() {
           e.stopPropagation();
           searchDropdown.classList.add("hidden");
           searchInput.value = "";
+          exitDeckBrowseMode();
           try {
             const card = await invoke<any>("get_card_by_id", { cardId: item.id });
             await renderWithFav(card);
@@ -1954,11 +2072,12 @@ async function initGuppyViewer() {
 
   const renderChecklistSection = (id: string, title: string, items: string[], selected: string[], withSearch = false) => {
     const selSet = new Set(selected);
+    const safeId = escapeHtml(id);
     const itemsHtml = items
       .map(
-        (it) => `<label class="filter-check-item" data-label="${it.toLowerCase().replace(/"/g, "&quot;")}">
-          <input type="checkbox" data-group="${id}" value="${it.replace(/"/g, "&quot;")}" ${selSet.has(it) ? "checked" : ""} />
-          <span>${it}</span>
+        (it) => `<label class="filter-check-item" data-label="${escapeHtml(it.toLowerCase())}">
+          <input type="checkbox" data-group="${safeId}" value="${escapeHtml(it)}" ${selSet.has(it) ? "checked" : ""} />
+          <span>${escapeHtml(it)}</span>
         </label>`
       )
       .join("");
@@ -1966,11 +2085,11 @@ async function initGuppyViewer() {
     return `
       <div class="filter-section">
         <div class="filter-section-title">
-          <span>${title}</span>
+          <span>${escapeHtml(title)}</span>
           <span style="color:#94a3b8; font-weight:400;">(${items.length})</span>
         </div>
-        ${withSearch ? `<input type="text" class="filter-mini-search" data-search-target="${id}" placeholder="Швидкий фільтр у списку..." />` : ""}
-        <div class="filter-checklist" id="chk-list-${id}">${itemsHtml}</div>
+        ${withSearch ? `<input type="text" class="filter-mini-search" data-search-target="${safeId}" placeholder="Швидкий фільтр у списку..." />` : ""}
+        <div class="filter-checklist" id="chk-list-${safeId}">${itemsHtml}</div>
       </div>
     `;
   };
@@ -1992,8 +2111,8 @@ async function initGuppyViewer() {
       const sortHtml = sortOpts
         .map(
           ([val, label]) => `<label class="filter-check-item">
-            <input type="checkbox" class="filter-sort-chk" value="${val}" ${activeFilter.sort_by === val ? "checked" : ""} />
-            <span>${label}</span>
+            <input type="checkbox" class="filter-sort-chk" value="${escapeHtml(val)}" ${activeFilter.sort_by === val ? "checked" : ""} />
+            <span>${escapeHtml(label)}</span>
           </label>`
         )
         .join("");
@@ -2002,7 +2121,7 @@ async function initGuppyViewer() {
         <div class="filter-section" style="border-color: rgba(250, 204, 21, 0.45);">
           <label class="filter-check-item" style="font-size:12px; font-weight:700; color:#fde047;">
             <input type="checkbox" id="flt-only-fav" ${activeFilter.only_favorites ? "checked" : ""} />
-            <span>⭐ Колекція (показувати лише картки з моєї колекції: ${opts.favorites_count || 0})</span>
+            <span>⭐ Колекція (показувати лише картки з моєї колекції: ${Number(opts.favorites_count || 0)})</span>
           </label>
         </div>
 
@@ -2010,9 +2129,9 @@ async function initGuppyViewer() {
           <div class="filter-section-title"><span>📅 Дата випуску (Місяць та Рік)</span></div>
           <div class="filter-date-row">
             <span>Від:</span>
-            <input type="month" id="flt-date-from" value="${activeFilter.date_from}" min="${opts.min_ym}" max="${opts.max_ym}" />
+            <input type="month" id="flt-date-from" value="${escapeHtml(activeFilter.date_from)}" min="${escapeHtml(opts.min_ym)}" max="${escapeHtml(opts.max_ym)}" />
             <span>До:</span>
-            <input type="month" id="flt-date-to" value="${activeFilter.date_to}" min="${opts.min_ym}" max="${opts.max_ym}" />
+            <input type="month" id="flt-date-to" value="${escapeHtml(activeFilter.date_to)}" min="${escapeHtml(opts.min_ym)}" max="${escapeHtml(opts.max_ym)}" />
           </div>
         </div>
 
@@ -2024,6 +2143,7 @@ async function initGuppyViewer() {
         ${renderChecklistSection("sets", "📦 Сет", opts.sets || [], activeFilter.sets, true)}
         ${renderChecklistSection("origins", "🏷️ Походження / Івент", opts.origins || [], activeFilter.origins, false)}
         ${renderChecklistSection("eras", "🕰️ Ера / Сезон", opts.eras || [], activeFilter.eras, false)}
+        ${renderChecklistSection("supertypes", "📂 Категорія", opts.supertypes || ["Покемон", "Тренер", "Енергія"], activeFilter.supertypes || [], false)}
         ${renderChecklistSection("subtypes", "🃏 Підтип", opts.subtypes || [], activeFilter.subtypes, false)}
         ${renderChecklistSection("elements", "⚡ Стихія", opts.elements || [], activeFilter.elements, false)}
         ${renderChecklistSection("rarities", "💎 Рідкість", opts.rarities || [], activeFilter.rarities, false)}
@@ -2035,7 +2155,7 @@ async function initGuppyViewer() {
         ${renderChecklistSection("reg_marks", "🏷️ Маркування регуляції (ротація)", opts.reg_marks || [], activeFilter.reg_marks || [], false)}
         <div class="filter-section">
           <div class="filter-section-title"><span>📖 Номер Національного Покедексу (наприклад: 25 або 6)</span></div>
-          <input type="text" id="flt-dex-number" class="filter-mini-search" placeholder="Введіть номер Покедексу..." value="${activeFilter.dex_number || ""}" />
+          <input type="text" id="flt-dex-number" class="filter-mini-search" placeholder="Введіть номер Покедексу..." value="${escapeHtml(activeFilter.dex_number || "")}" />
         </div>
         ${renderChecklistSection("artists", "🎨 Ілюстратор", opts.artists || [], activeFilter.artists, true)}
       `;
@@ -2064,7 +2184,7 @@ async function initGuppyViewer() {
         });
       });
     } catch (err) {
-      filterBody.innerHTML = `<p style="color:#f87171;">Помилка завантаження фільтрів: ${err}</p>`;
+      filterBody.innerHTML = `<p style="color:#f87171;">Помилка завантаження фільтрів: ${escapeHtml(err)}</p>`;
     }
   });
 
@@ -2086,6 +2206,7 @@ async function initGuppyViewer() {
       sets: collectChecked("sets"),
       origins: collectChecked("origins"),
       eras: collectChecked("eras"),
+      supertypes: collectChecked("supertypes"),
       subtypes: collectChecked("subtypes"),
       elements: collectChecked("elements"),
       rarities: collectChecked("rarities"),
@@ -2100,8 +2221,10 @@ async function initGuppyViewer() {
     };
     filterSeqIndex = 0;
     recentShownIds = [];
-    activeDeckBrowseIds = [];
-    activeDeckBrowseIdx = 0;
+    exitDeckBrowseMode();
+    activeAppliedGameModeId = null;
+    localStorage.removeItem("guppy_applied_game_mode");
+    updateGameModeIndicator();
     localStorage.setItem("guppy_card_filter", JSON.stringify(activeFilter));
     updateFilterIndicator();
     filterModal.classList.add("hidden");
@@ -2112,10 +2235,9 @@ async function initGuppyViewer() {
     activeFilter = defaultFilterState();
     filterSeqIndex = 0;
     recentShownIds = [];
-    activeDeckBrowseIds = [];
-    activeDeckBrowseIdx = 0;
+    exitDeckBrowseMode();
     localStorage.removeItem("guppy_card_filter");
-    activeAppliedGameModeId = "";
+    activeAppliedGameModeId = null;
     localStorage.removeItem("guppy_applied_game_mode");
     updateGameModeIndicator();
     updateFilterIndicator();
@@ -2168,13 +2290,13 @@ async function initGuppyViewer() {
       shortTitle: "Standard",
       fullTitle: "Standard (Стандартний турнірний формат)",
       tagline: "Офіційний формат чемпіонатів світу та ліг Pokémon TCG.",
-      deckSize: "60 карток (до 4 копій; ACE SPEC та Radiant — по 1 на колоду)",
+      deckSize: "60 карток (до 4 копій; максимум 1 ACE SPEC на колоду)",
       prizes: "6 карт призу",
       allowedCards: "Лише актуальні літери регуляції (H, I, J) з останніх років випуску.",
       rulesHtml: `
         <p><strong>🎯 Правила матчу:</strong> 60 карток у колоді, 1 Активний Покемон + до 5 на Лаві запасних, <strong>6 карт призу</strong>. Перемагає той, хто першим забере всі 6 призів або нокаутує всіх Покемонів суперника.</p>
         <ul>
-          <li><strong>Ліміт копій:</strong> максимум <strong>4 карти</strong> з однаковою назвою (крім базових Енергій — без ліміту). Лише <strong>1 ACE SPEC</strong> та <strong>1 Radiant</strong> на колоду.</li>
+          <li><strong>Ліміт копій:</strong> максимум <strong>4 карти</strong> з однаковою назвою (крім базових Енергій — без ліміту). Максимум <strong>1 ACE SPEC</strong> на колоду.</li>
           <li><strong>Перший хід:</strong> гравець, що ходить першим, не може грати <em>Supporter</em> і не може атакувати на 1-му ході.</li>
           <li><strong>Призи за нокаут:</strong> звичайний Покемон = 1 приз, <em>ex / V / GX</em> = 2 призи, <em>VMAX / TAG TEAM</em> = 3 призи.</li>
         </ul>
@@ -2270,13 +2392,12 @@ async function initGuppyViewer() {
       applyPreset: () => {
         activeFilter = defaultFilterState();
         activeFilter.legalities = ["Standard (Стандарт)"];
-        activeFilter.game_rules = ["Звичайні (1 приз, без Rule Box)"];
       },
     },
   ];
 
   let selectedGameModeId = localStorage.getItem("guppy_selected_game_mode") || "standard";
-  let activeAppliedGameModeId = localStorage.getItem("guppy_applied_game_mode") || "";
+  let activeAppliedGameModeId: string | null = localStorage.getItem("guppy_applied_game_mode") || null;
   let lastGeneratedDeck: GeneratedDeckResult | null = null;
 
   const updateGameModeIndicator = () => {
@@ -2329,11 +2450,11 @@ async function initGuppyViewer() {
         const rowsHtml = items
           .map(
             (item) => `
-            <div class="deck-card-row" data-card-id="${item.card_id}" title="Натисніть, щоб переглянути картку на 3D-віджеті">
-              <span class="deck-count-badge">×${item.count}</span>
+            <div class="deck-card-row" data-card-id="${escapeHtml(item.card_id)}" title="Натисніть, щоб переглянути картку на 3D-віджеті">
+              <span class="deck-count-badge">×${escapeHtml(item.count)}</span>
               <div class="deck-card-info">
-                <div class="deck-card-name">${item.name_uk} <span style="color:#94a3b8; font-weight:400;">(${item.name_en})</span></div>
-                <div class="deck-card-meta">${item.subtype} • ${item.set_info}</div>
+                <div class="deck-card-name">${escapeHtml(item.name_uk)} <span style="color:#94a3b8; font-weight:400;">(${escapeHtml(item.name_en)})</span></div>
+                <div class="deck-card-meta">${escapeHtml(item.subtype)} • ${escapeHtml(item.set_info)}</div>
               </div>
               <span style="color:#38bdf8; font-size:11px;">👁️</span>
             </div>`
@@ -2341,7 +2462,7 @@ async function initGuppyViewer() {
           .join("");
         return `
           <div class="deck-group">
-            <div class="deck-group-title">${g.title}</div>
+            <div class="deck-group-title">${escapeHtml(g.title)}</div>
             ${rowsHtml}
           </div>
         `;
@@ -2352,9 +2473,9 @@ async function initGuppyViewer() {
       <div class="deck-result-box">
         <div class="deck-result-header">
           <div>
-            <strong style="color:#fde047; font-size:13px;">✅ Готова колода: ${deck.total_cards} карток</strong>
+            <strong style="color:#fde047; font-size:13px;">✅ Готова колода: ${escapeHtml(deck.total_cards)} карток</strong>
             <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">
-              Стихія: <strong>${deck.chosen_element}</strong> • Покемони: <strong>${deck.pokemon_count}</strong> • Тренери: <strong>${deck.trainer_count}</strong> • Енергія: <strong>${deck.energy_count}</strong>
+              Стихія: <strong>${escapeHtml(deck.chosen_element)}</strong> • Покемони: <strong>${escapeHtml(deck.pokemon_count)}</strong> • Тренери: <strong>${escapeHtml(deck.trainer_count)}</strong> • Енергія: <strong>${escapeHtml(deck.energy_count)}</strong>
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -2410,6 +2531,9 @@ async function initGuppyViewer() {
       if (!lastGeneratedDeck || lastGeneratedDeck.entries.length === 0) return;
       activeDeckBrowseIds = lastGeneratedDeck.entries.map((e) => e.card_id);
       activeDeckBrowseIdx = 1 % activeDeckBrowseIds.length;
+      clearPrefetchQueue();
+      prefetchSignature = getFilterSignature();
+      updateDeckBrowseBadge();
       const firstId = activeDeckBrowseIds[0];
       try {
         const card = await invoke<any>("get_card_by_id", { cardId: firstId });
@@ -2431,8 +2555,8 @@ async function initGuppyViewer() {
     if (tabsBar) {
       tabsBar.innerHTML = GAME_MODES.map(
         (m) => `
-        <button type="button" class="gm-tab-btn${m.id === mode.id ? " active" : ""}" data-gm-id="${m.id}">
-          <span>${m.icon} ${m.shortTitle}</span>
+        <button type="button" class="gm-tab-btn${m.id === mode.id ? " active" : ""}" data-gm-id="${escapeHtml(m.id)}">
+          <span>${m.icon} ${escapeHtml(m.shortTitle)}</span>
         </button>`
       ).join("");
 
@@ -2458,10 +2582,10 @@ async function initGuppyViewer() {
       body.innerHTML = `
         <div class="gm-hero-box">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <h3 style="margin:0; font-size:14.5px; color:#fde047;">${mode.icon} ${mode.fullTitle}</h3>
+            <h3 style="margin:0; font-size:14.5px; color:#fde047;">${mode.icon} ${escapeHtml(mode.fullTitle)}</h3>
             ${isApplied ? '<span class="gm-active-badge">● Активний</span>' : ""}
           </div>
-          <p style="margin:5px 0 0 0; font-size:11.5px; color:#cbd5e1;">${mode.tagline}</p>
+          <p style="margin:5px 0 0 0; font-size:11.5px; color:#cbd5e1;">${escapeHtml(mode.tagline)}</p>
         </div>
 
         <!-- ПАРАМЕТРИ ГЕНЕРАТОРА КОЛОДИ ПІД ЦЕЙ РЕЖИМ -->
@@ -2480,6 +2604,7 @@ async function initGuppyViewer() {
                 <option value="Бій">🥊 Бій (Fighting)</option>
                 <option value="Темрява">🌑 Темрява (Darkness)</option>
                 <option value="Метал">⚙️ Метал (Metal)</option>
+                <option value="Фея">✨ Фея (Fairy)</option>
                 <option value="Дракон">🐉 Дракон (Dragon)</option>
                 <option value="Безбарвний">⭐ Безбарвний (Colorless)</option>
               </select>
@@ -2498,9 +2623,9 @@ async function initGuppyViewer() {
             <div class="db-field">
               <label>📅 Рік випуску (Від — До)</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" id="db-year-from" min="1996" max="2026" value="${curYearFrom}" class="db-num-input" />
+                <input type="number" id="db-year-from" min="1996" max="2026" value="${escapeHtml(curYearFrom)}" class="db-num-input" />
                 <span style="color:#94a3b8;">—</span>
-                <input type="number" id="db-year-to" min="1996" max="2026" value="${curYearTo}" class="db-num-input" />
+                <input type="number" id="db-year-to" min="1996" max="2026" value="${escapeHtml(curYearTo)}" class="db-num-input" />
               </div>
             </div>
 
@@ -2516,19 +2641,19 @@ async function initGuppyViewer() {
         ${deckBlock}
 
         <details class="gm-rules-spoiler" ${!lastGeneratedDeck || lastGeneratedDeck.mode_id !== mode.id ? "open" : ""}>
-          <summary>📖 Повні правила та ліміти режиму «${mode.shortTitle}»</summary>
+          <summary>📖 Повні правила та ліміти режиму «${escapeHtml(mode.shortTitle)}»</summary>
           <div class="gm-specs-grid" style="margin-top:8px;">
             <div class="gm-spec-card">
               <div class="gm-spec-lbl">🃏 Розмір та ліміти колоди</div>
-              <div class="gm-spec-val">${mode.deckSize}</div>
+              <div class="gm-spec-val">${escapeHtml(mode.deckSize)}</div>
             </div>
             <div class="gm-spec-card">
               <div class="gm-spec-lbl">🏆 Карти призу</div>
-              <div class="gm-spec-val">${mode.prizes}</div>
+              <div class="gm-spec-val">${escapeHtml(mode.prizes)}</div>
             </div>
             <div class="gm-spec-card" style="grid-column: 1 / -1;">
               <div class="gm-spec-lbl">📋 Дозволений пул карток</div>
-              <div class="gm-spec-val">${mode.allowedCards}</div>
+              <div class="gm-spec-val">${escapeHtml(mode.allowedCards)}</div>
             </div>
           </div>
           <div class="gm-rules-content">${mode.rulesHtml}</div>
@@ -2595,6 +2720,7 @@ async function initGuppyViewer() {
       if (!result || !Array.isArray(result.entries)) {
         throw new Error("Некоректна відповідь генератора колоди");
       }
+      exitDeckBrowseMode();
       lastGeneratedDeck = result;
       renderGameModeDetails(selectedGameModeId, true);
     } catch (err) {
@@ -2616,11 +2742,10 @@ async function initGuppyViewer() {
     const elemVal = (document.getElementById("db-element") as HTMLSelectElement)?.value || "auto";
     if (yFrom) activeFilter.date_from = `${yFrom}-01`;
     if (yTo) activeFilter.date_to = `${yTo}-12`;
-    if (elemVal && elemVal !== "auto") activeFilter.elements = [elemVal];
+    if (elemVal && elemVal !== "auto") activeFilter.elements = [elemVal, "Тренер", "Енергія"];
 
     activeAppliedGameModeId = mode.id;
-    activeDeckBrowseIds = [];
-    activeDeckBrowseIdx = 0;
+    exitDeckBrowseMode();
     localStorage.setItem("guppy_applied_game_mode", activeAppliedGameModeId);
     localStorage.setItem("guppy_card_filter", JSON.stringify(activeFilter));
     filterSeqIndex = 0;
@@ -2632,10 +2757,9 @@ async function initGuppyViewer() {
   });
 
   document.getElementById("btn-reset-gm-filter")?.addEventListener("click", async () => {
-    activeAppliedGameModeId = "";
+    activeAppliedGameModeId = null;
     lastGeneratedDeck = null;
-    activeDeckBrowseIds = [];
-    activeDeckBrowseIdx = 0;
+    exitDeckBrowseMode();
     localStorage.removeItem("guppy_applied_game_mode");
     activeFilter = defaultFilterState();
     localStorage.removeItem("guppy_card_filter");
@@ -2679,7 +2803,14 @@ async function initGuppyViewer() {
   resetToCenter();
 
   try {
-    if (isFilterActive(activeFilter)) {
+    let launchCardId: string | null = null;
+    if (isTauriEnv) {
+      launchCardId = await invoke<string | null>("take_launch_card_id").catch(() => null);
+    }
+    if (launchCardId && launchCardId.trim()) {
+      const launched = await invoke<any>("get_card_by_id", { cardId: launchCardId.trim() });
+      await renderWithFav(launched);
+    } else if (isFilterActive(activeFilter)) {
       await loadRandom();
     } else {
       const def = await invoke<any>("get_card_by_id", { cardId: "bw10-29" });
@@ -2772,6 +2903,7 @@ initGuppyViewer().catch((err) => {
       const w = window as any;
       if (w.gsap && w.cardRoot && !w.__guppyIsFlipping) {
         w.__guppyIsFlipping = true;
+        w.__guppySlideshowAnimating = true;
         const targetScaleY = w.cardRoot.scale.y || 0.72;
         w.gsap.to(w.cardRoot.scale, {
           x: 0,
@@ -2784,6 +2916,7 @@ initGuppyViewer().catch((err) => {
               ease: "back.out(1.4)",
               onComplete: () => {
                 w.__guppyIsFlipping = false;
+                w.__guppySlideshowAnimating = false;
               }
             });
           }
@@ -2865,7 +2998,7 @@ document.addEventListener("click", async (e) => {
         <strong style="color:#38bdf8;">${isTauriEnv ? "💾 База даних та офлайн-кеш зображень" : "💾 Офлайн-кеш веб-версії (PWA)"}</strong>
         <button type="button" id="offline-panel-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:13px;">✕</button>
       </div>
-      ${isTauriEnv ? `
+      ${isMobileTauri ? `
       <div id="local-sqlite-box" style="margin-bottom:10px; padding:8px 10px; border-radius:8px; background:rgba(30,41,59,0.7); border:1px solid rgba(148,163,184,0.2);">
         <div id="local-sqlite-status" style="margin-bottom:6px; color:#e2e8f0;">Перевірка режиму бази...</div>
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -2930,7 +3063,7 @@ document.addEventListener("click", async (e) => {
 
   const refreshStats = async () => {
     try {
-      if (isTauriEnv) {
+      if (isMobileTauri) {
         try {
           const dbSt = await invoke<any>("get_db_status");
           const stEl = document.getElementById("local-sqlite-status");
@@ -2974,7 +3107,7 @@ document.addEventListener("click", async (e) => {
         statsEl.innerHTML = `
           Завантажено: <b>${cachedCount.toLocaleString("uk-UA")}</b> з <b>${totalCards.toLocaleString("uk-UA")}</b> карток (${pct.toFixed(1)}%)<br/>
           Зайнято: <b style="color:#38bdf8;">${fmtBytes(usedBytes)}</b>${estStdBytes > 0 ? ` • Повна база зображень: <b>~${fmtBytes(estStdBytes)}</b> (Стандарт) або <b>~${fmtBytes(estHdBytes)}</b> (HD)` : ""}<br/>
-          <span style="font-size:10.5px; color:#38bdf8;">${statusMsg ? statusMsg + " • " : ""}</span><span style="font-size:10.5px; color:#64748b;">${cachePath ? "Сховище: " + cachePath : ""}</span>
+          <span style="font-size:10.5px; color:#38bdf8;">${statusMsg ? escapeHtml(statusMsg) + " • " : ""}</span><span style="font-size:10.5px; color:#64748b;">${cachePath ? "Сховище: " + escapeHtml(cachePath) : ""}</span>
         `;
       }
       if (startBtn && stopBtn) {

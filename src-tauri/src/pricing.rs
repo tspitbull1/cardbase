@@ -1,6 +1,6 @@
 use rusqlite::{params, Connection};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const SYNC_INTERVAL_SECS: u64 = 86_400; // 24 години
@@ -29,7 +29,7 @@ pub fn spawn_background_price_sync(db_path: PathBuf) {
     });
 }
 
-fn run_sync_cycle(db_path: &PathBuf) -> Result<(), String> {
+fn run_sync_cycle(db_path: &Path) -> Result<(), String> {
     let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
     conn.busy_timeout(Duration::from_secs(5))
         .map_err(|e| e.to_string())?;

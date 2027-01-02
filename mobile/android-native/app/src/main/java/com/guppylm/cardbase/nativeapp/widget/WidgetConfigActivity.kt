@@ -12,9 +12,10 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.guppylm.cardbase.nativeapp.data.CardRepository
+import com.guppylm.cardbase.nativeapp.data.DataMode
 import com.guppylm.cardbase.nativeapp.data.FilterConfig
 import com.guppylm.cardbase.nativeapp.data.GuppyConstants
-import com.guppylm.cardbase.nativeapp.data.PrefsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +27,10 @@ class WidgetConfigActivity : AppCompatActivity() {
     private val elements get() = GuppyConstants.ELEMENTS
     private val supertypes get() = GuppyConstants.SUPERTYPES
     private val intervals get() = GuppyConstants.INTERVALS
+    private val dataModes = listOf(
+        "🌐 Онлайн" to DataMode.ONLINE,
+        "💾 Офлайн SQLite" to DataMode.OFFLINE_SQLITE
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +46,8 @@ class WidgetConfigActivity : AppCompatActivity() {
             return
         }
 
-        val prefs = PrefsStore(this)
+        val repo = CardRepository(this)
+        val prefs = repo.prefs
         val existing = prefs.getFilter(appWidgetId)
 
         val root = LinearLayout(this).apply {
@@ -54,6 +60,24 @@ class WidgetConfigActivity : AppCompatActivity() {
             textSize = 20f
             setTextColor(0xFF38BDF8.toInt())
         })
+
+        var spDataMode: Spinner? = null
+        if (repo.isLocalSqliteInstalled()) {
+            root.addView(TextView(this).apply {
+                text = "Режим бази даних:"
+                setPadding(0, 20, 0, 6)
+            })
+            val currentMode = if (repo.shouldUseLocalSqlite()) DataMode.OFFLINE_SQLITE else DataMode.ONLINE
+            spDataMode = Spinner(this).apply {
+                adapter = ArrayAdapter(
+                    this@WidgetConfigActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    dataModes.map { it.first }
+                )
+                setSelection(dataModes.indexOfFirst { it.second == currentMode }.coerceAtLeast(0))
+            }
+            root.addView(spDataMode)
+        }
 
         root.addView(TextView(this).apply {
             text = "Фільтр стихії:"
@@ -80,7 +104,7 @@ class WidgetConfigActivity : AppCompatActivity() {
             setPadding(0, 18, 0, 6)
         })
         val etSearch = EditText(this).apply {
-            hint = "Назва українською / англійською / ID"
+            hint = "Назва українською / англійською / ID / номер"
             setText(existing.searchQuery)
         }
         root.addView(etSearch)
@@ -111,6 +135,9 @@ class WidgetConfigActivity : AppCompatActivity() {
         val btnSave = Button(this).apply {
             text = "✅ Застосувати до віджета"
             setOnClickListener {
+                spDataMode?.let { modeSpinner ->
+                    prefs.setDataMode(dataModes[modeSpinner.selectedItemPosition].second)
+                }
                 val cfg = FilterConfig(
                     element = elements[spElement.selectedItemPosition].second,
                     supertype = supertypes[spType.selectedItemPosition].second,

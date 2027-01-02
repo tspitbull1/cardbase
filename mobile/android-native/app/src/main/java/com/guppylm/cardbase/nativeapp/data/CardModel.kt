@@ -2,6 +2,18 @@ package com.guppylm.cardbase.nativeapp.data
 
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
+import java.util.Locale
+
+private val SEARCH_APOSTROPHE_REGEX = Regex("['’ʼʻ`]")
+private val RULES_HEADER_REGEX = Regex(
+    "^(?:Покемон|Тренер|Енергія):\\s*[^.]+?(?:\\([^)]*HP:[^)]*\\))?\\.\\s*",
+    RegexOption.IGNORE_CASE
+)
+private val ATTACK_TAIL_REGEX = Regex("Атака\\s*\\[[^\\]]+][\\s\\S]*$", RegexOption.IGNORE_CASE)
+
+fun normalizeSearchText(raw: String): String {
+    return raw.trim().lowercase(Locale.ROOT).replace(SEARCH_APOSTROPHE_REGEX, "'")
+}
 
 enum class DataMode {
     ONLINE,
@@ -90,24 +102,31 @@ data class CardRecord(
     val displayTitle: String
         get() = nameUk.ifBlank { nameEn.ifBlank { id } }
 
+    val formattedPriceUah: String
+        get() = when {
+            priceUah <= 0.0 -> ""
+            priceUah < 1.0 -> String.format(Locale.US, "%.2f ₴", priceUah)
+            else -> "${priceUah.toInt()} ₴"
+        }
+
     val subtitleLine: String
         get() = buildList {
             if (hp.isNotBlank() && hp != "0") add("HP $hp")
             if (element.isNotBlank()) add(element)
             if (setNameUa.isNotBlank()) add(setNameUa)
-            if (priceUah > 0.0) add("${priceUah.toInt()} ₴")
+            if (priceUah > 0.0) add(formattedPriceUah)
         }.joinToString(" • ")
 
     val cleanRulesSummary: String
         get() {
             var s = rulesSummary.trim()
             if (s.isEmpty()) return ""
+            s = s.replace(RULES_HEADER_REGEX, "")
             if (attacksText.isNotBlank()) {
-                s = s.replace(Regex("^Покемон:\\s*[^.]+?\\([^)]*HP:[^)]*\\)\\.?\\s*", RegexOption.IGNORE_CASE), "")
-                s = s.replace(Regex("Атака\\s*\\[[^\\]]+][\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+                s = s.replace(ATTACK_TAIL_REGEX, "")
                 s = s.trim('.', ' ', '\n', '\r', '\t')
-            } else if (supertype == "Тренер" || supertype == "Trainer" || supertype == "Енергія" || supertype == "Energy") {
-                s = s.replace(Regex("^Покемон:\\s*[^.]+?\\.\\s*", RegexOption.IGNORE_CASE), "").trim()
+            } else {
+                s = s.trim()
             }
             return s
         }
@@ -175,12 +194,47 @@ object TcgdexUrlResolver {
     private val NO_SCAN_SETS = setOf("me55c", "mcd14", "mcd15", "mcd17", "mcd18")
 
     private val TCGDEX_DIRECT_SETS = mapOf(
+        "me1" to ("me" to "me01"),
+        "me2" to ("me" to "me02"),
         "me2pt5" to ("me" to "me02.5"),
         "me3" to ("me" to "me03"),
         "me4" to ("me" to "me04"),
         "me5" to ("me" to "me05"),
         "me6" to ("me" to "me06"),
         "me55" to ("me" to "30th")
+    )
+
+    private val EXPLICIT_TCGDEX_FALLBACK_SETS = mapOf(
+        "swsh9tg" to ("swsh" to "swsh9"),
+        "swsh10tg" to ("swsh" to "swsh10"),
+        "swsh11tg" to ("swsh" to "swsh11"),
+        "swsh12tg" to ("swsh" to "swsh12"),
+        "swsh12pt5gg" to ("swsh" to "swsh12.5"),
+        "swsh45sv" to ("swsh" to "swsh4.5"),
+        "sm35" to ("sm" to "sm3.5"),
+        "sm75" to ("sm" to "sm7.5"),
+        "sm115" to ("sm" to "sm11.5"),
+        "sma" to ("sm" to "sma"),
+        "cel25" to ("swsh" to "cel25"),
+        "cel25c" to ("swsh" to "cel25"),
+        "pgo" to ("swsh" to "pgo"),
+        "det1" to ("sm" to "det1"),
+        "g1" to ("xy" to "g1"),
+        "dc1" to ("xy" to "dc1"),
+        "dv1" to ("bw" to "dv1"),
+        "col1" to ("col" to "col1"),
+        "pop1" to ("pop" to "pop1"),
+        "pop2" to ("pop" to "pop2"),
+        "pop3" to ("pop" to "pop3"),
+        "pop4" to ("pop" to "pop4"),
+        "pop5" to ("pop" to "pop5"),
+        "pop6" to ("pop" to "pop6"),
+        "pop7" to ("pop" to "pop7"),
+        "pop8" to ("pop" to "pop8"),
+        "pop9" to ("pop" to "pop9"),
+        "np" to ("pop" to "np"),
+        "si1" to ("neo" to "si1"),
+        "ru1" to ("pl" to "ru1")
     )
 
     private val SERIES_PREFIXES = listOf(
@@ -210,7 +264,7 @@ object TcgdexUrlResolver {
 
     fun buildCandidateUrls(cardId: String, preferHiRes: Boolean = true): List<String> {
         val (rawSet, rawNum) = extractSetAndNum(cardId) ?: return emptyList()
-        val lowSet = rawSet.lowercase()
+        val lowSet = rawSet.lowercase(Locale.ROOT)
         if (NO_SCAN_SETS.contains(lowSet)) return emptyList()
 
         TCGDEX_DIRECT_SETS[lowSet]?.let { (serie, tSet) ->
@@ -229,7 +283,11 @@ object TcgdexUrlResolver {
         urls.add("https://images.pokemontcg.io/$rawSet/$rawNum.png")
 
         val setPairs = mutableListOf<Pair<String, String>>()
+        val explicit = EXPLICIT_TCGDEX_FALLBACK_SETS[lowSet]
         when {
+            explicit != null -> {
+                setPairs.add(explicit)
+            }
             lowSet == "rsv10pt5" -> {
                 setPairs.add("sv" to "sv10.5w")
                 setPairs.add("sv" to "sv10.5b")

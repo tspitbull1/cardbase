@@ -1,12 +1,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
 pub static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -67,17 +68,17 @@ pub struct OfflineCacheStats {
     pub status_msg: String,
 }
 
-pub fn compute_stats(db_path: &PathBuf) -> OfflineCacheStats {
+pub fn compute_stats(db_path: &Path) -> OfflineCacheStats {
     let dir = get_cache_dir();
     let mut cached_count = 0usize;
     let mut used_bytes = 0u64;
     if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata() {
-                if meta.is_file() {
-                    cached_count += 1;
-                    used_bytes += meta.len();
-                }
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                cached_count += 1;
+                used_bytes += meta.len();
             }
         }
     }
@@ -109,12 +110,49 @@ pub fn is_no_scan_set(set_code: &str) -> bool {
 
 pub fn direct_tcgdex_set(set_code: &str) -> Option<(&'static str, &'static str)> {
     match set_code.trim().to_lowercase().as_str() {
+        "me1" => Some(("me", "me01")),
+        "me2" => Some(("me", "me02")),
         "me2pt5" => Some(("me", "me02.5")),
         "me3" => Some(("me", "me03")),
         "me4" => Some(("me", "me04")),
         "me5" => Some(("me", "me05")),
         "me6" => Some(("me", "me06")),
         "me55" => Some(("me", "30th")),
+        _ => None,
+    }
+}
+
+fn explicit_tcgdex_fallback_set(raw_set: &str) -> Option<(&'static str, &'static str)> {
+    match raw_set {
+        "swsh9tg" => Some(("swsh", "swsh9")),
+        "swsh10tg" => Some(("swsh", "swsh10")),
+        "swsh11tg" => Some(("swsh", "swsh11")),
+        "swsh12tg" => Some(("swsh", "swsh12")),
+        "swsh12pt5gg" => Some(("swsh", "swsh12.5")),
+        "swsh45sv" => Some(("swsh", "swsh4.5")),
+        "sm35" => Some(("sm", "sm3.5")),
+        "sm75" => Some(("sm", "sm7.5")),
+        "sm115" => Some(("sm", "sm11.5")),
+        "sma" => Some(("sm", "sma")),
+        "cel25" | "cel25c" => Some(("swsh", "cel25")),
+        "pgo" => Some(("swsh", "pgo")),
+        "det1" => Some(("sm", "det1")),
+        "g1" => Some(("xy", "g1")),
+        "dc1" => Some(("xy", "dc1")),
+        "dv1" => Some(("bw", "dv1")),
+        "col1" => Some(("col", "col1")),
+        "pop1" => Some(("pop", "pop1")),
+        "pop2" => Some(("pop", "pop2")),
+        "pop3" => Some(("pop", "pop3")),
+        "pop4" => Some(("pop", "pop4")),
+        "pop5" => Some(("pop", "pop5")),
+        "pop6" => Some(("pop", "pop6")),
+        "pop7" => Some(("pop", "pop7")),
+        "pop8" => Some(("pop", "pop8")),
+        "pop9" => Some(("pop", "pop9")),
+        "np" => Some(("pop", "np")),
+        "si1" => Some(("neo", "si1")),
+        "ru1" => Some(("pl", "ru1")),
         _ => None,
     }
 }
@@ -128,6 +166,8 @@ pub fn build_tcgdex_image_candidates(set_code: &str, card_num: &str) -> Vec<Stri
 
     let mut set_pairs: Vec<(&'static str, String)> = Vec::new();
     if let Some((serie, t_set)) = direct_tcgdex_set(&raw_set) {
+        set_pairs.push((serie, t_set.to_string()));
+    } else if let Some((serie, t_set)) = explicit_tcgdex_fallback_set(&raw_set) {
         set_pairs.push((serie, t_set.to_string()));
     } else if raw_set == "rsv10pt5" {
         set_pairs.push(("sv", "sv10.5w".to_string()));
@@ -213,7 +253,8 @@ pub fn read_cached_image_data_url(card_id: &str) -> Option<String> {
         return None;
     }
     let dir = get_cache_dir();
-    let bytes = fs::read(dir.join(format!("{}.png", safe_id)))
+    let bytes = fs::read(dir.join(format!("{}_hd.png", safe_id)))
+        .or_else(|_| fs::read(dir.join(format!("{}.png", safe_id))))
         .or_else(|_| fs::read(dir.join(format!("{}.webp", safe_id))))
         .ok()?;
     if bytes.is_empty() {
@@ -227,6 +268,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
     if DOWNLOAD_ACTIVE.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    let epoch = CACHE_EPOCH.load(Ordering::SeqCst);
     if let Ok(mut s) = LAST_STATUS.lock() {
         *s = "Підготовка списку карток (4 потоки)...".to_string();
     }
@@ -240,7 +282,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
         {
             Ok(c) => c,
             Err(e) => {
-                if let Ok(mut s) = LAST_STATUS.lock() {
+                if CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+                    && let Ok(mut s) = LAST_STATUS.lock()
+                {
                     *s = format!("Помилка HTTP: {}", e);
                 }
                 DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
@@ -256,7 +300,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 {
                     Ok(st) => st,
                     Err(e) => {
-                        if let Ok(mut s) = LAST_STATUS.lock() {
+                        if CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+                            && let Ok(mut s) = LAST_STATUS.lock()
+                        {
                             *s = format!("Помилка БД: {}", e);
                         }
                         DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
@@ -276,7 +322,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 }
             }
             Err(e) => {
-                if let Ok(mut s) = LAST_STATUS.lock() {
+                if CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+                    && let Ok(mut s) = LAST_STATUS.lock()
+                {
                     *s = format!("Не відкрито БД: {}", e);
                 }
                 DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
@@ -289,7 +337,8 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
         let semaphore = Arc::new(tokio::sync::Semaphore::new(4));
 
         for (id, set_id, card_num) in cards {
-            if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+            if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) || CACHE_EPOCH.load(Ordering::SeqCst) != epoch
+            {
                 break;
             }
 
@@ -300,8 +349,14 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
             if safe_id.is_empty() {
                 continue;
             }
-            let out_path = dir.join(format!("{}.png", safe_id));
-            if out_path.exists() {
+            let hd_path = dir.join(format!("{}_hd.png", safe_id));
+            let sd_path = dir.join(format!("{}.png", safe_id));
+            let out_path = if hd { hd_path.clone() } else { sd_path.clone() };
+            if hd {
+                if hd_path.exists() {
+                    continue;
+                }
+            } else if hd_path.exists() || sd_path.exists() {
                 continue;
             }
 
@@ -317,7 +372,8 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                 Err(_) => break,
             };
 
-            if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+            if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) || CACHE_EPOCH.load(Ordering::SeqCst) != epoch
+            {
                 drop(permit);
                 break;
             }
@@ -327,7 +383,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
 
             tauri::async_runtime::spawn(async move {
                 let _permit = permit;
-                if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+                if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst)
+                    || CACHE_EPOCH.load(Ordering::SeqCst) != epoch
+                {
                     return;
                 }
 
@@ -348,23 +406,35 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
                     candidates.extend(build_tcgdex_image_candidates(&s_part, &n_part));
                 }
 
-                if let Ok(mut s) = LAST_STATUS.lock() {
+                if DOWNLOAD_ACTIVE.load(Ordering::SeqCst)
+                    && CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+                    && let Ok(mut s) = LAST_STATUS.lock()
+                {
                     *s = format!("Завантаження (4x): {}", id_cl);
                 }
 
                 for url in candidates {
-                    if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst) {
+                    if !DOWNLOAD_ACTIVE.load(Ordering::SeqCst)
+                        || CACHE_EPOCH.load(Ordering::SeqCst) != epoch
+                    {
                         break;
                     }
-                    if let Ok(resp) = client_cl.get(&url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(bytes) = resp.bytes().await {
-                                if bytes.len() > 512 {
-                                    let _ = fs::write(&out_path, &bytes);
-                                    break;
-                                }
+                    if let Ok(resp) = client_cl.get(&url).send().await
+                        && resp.status().is_success()
+                        && let Ok(bytes) = resp.bytes().await
+                        && bytes.len() > 512
+                    {
+                        if DOWNLOAD_ACTIVE.load(Ordering::SeqCst)
+                            && CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+                            && fs::write(&out_path, &bytes).is_ok()
+                        {
+                            if CACHE_EPOCH.load(Ordering::SeqCst) != epoch {
+                                let _ = fs::remove_file(&out_path);
+                            } else if hd {
+                                let _ = fs::remove_file(&sd_path);
                             }
                         }
+                        break;
                     }
                 }
             });
@@ -373,7 +443,9 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
         let _ = semaphore.acquire_many(4).await;
 
         let was_stopped = !DOWNLOAD_ACTIVE.swap(false, Ordering::SeqCst);
-        if let Ok(mut s) = LAST_STATUS.lock() {
+        if CACHE_EPOCH.load(Ordering::SeqCst) == epoch
+            && let Ok(mut s) = LAST_STATUS.lock()
+        {
             *s = if was_stopped {
                 "Зупинено користувачем".to_string()
             } else {
@@ -385,6 +457,7 @@ pub fn start_bulk_download(db_path: PathBuf, hd: bool) -> Result<(), String> {
 }
 
 pub fn clear_cache() -> Result<(), String> {
+    CACHE_EPOCH.fetch_add(1, Ordering::SeqCst);
     DOWNLOAD_ACTIVE.store(false, Ordering::SeqCst);
     let dir = get_cache_dir();
     if let Ok(entries) = fs::read_dir(&dir) {

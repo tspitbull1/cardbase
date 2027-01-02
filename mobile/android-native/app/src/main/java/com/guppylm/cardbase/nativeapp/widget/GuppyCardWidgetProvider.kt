@@ -128,6 +128,20 @@ class GuppyCardWidgetProvider : AppWidgetProvider() {
                     }
                 }
             }
+            Intent.ACTION_BOOT_COMPLETED -> {
+                val pending = goAsync()
+                scope.launch {
+                    try {
+                        WidgetRotationWorker.schedulePeriodic(context)
+                        val ids = manager.getAppWidgetIds(ComponentName(context, GuppyCardWidgetProvider::class.java))
+                        for (id in ids) {
+                            updateSingleWidget(context, manager, id, advanceToNext = false)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
         }
     }
 

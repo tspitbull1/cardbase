@@ -167,8 +167,13 @@ struct ContentView: View {
             TextField("Пошук (напр. пікачу, чарізард)", text: $filter.searchQuery)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit {
-                    SharedStore.saveFilter(filter)
-                    Task { await loadNextCard() }
+                    let submittedFilter = filter
+                    SharedStore.saveFilter(submittedFilter)
+                    Task {
+                        await loadNextCard()
+                        await CardDatabaseService.shared.refreshWidgetPool(filter: submittedFilter)
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                 }
 
             Picker("Інтервал автозміни віджета (WidgetKit)", selection: $filter.switchIntervalMinutes) {
