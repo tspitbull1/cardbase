@@ -31,7 +31,6 @@ import androidx.core.content.ContextCompat
 import com.guppylm.cardbase.nativeapp.R
 import com.guppylm.cardbase.nativeapp.data.CardRecord
 import com.guppylm.cardbase.nativeapp.data.CardRepository
-import com.guppylm.cardbase.nativeapp.data.DataMode
 import com.guppylm.cardbase.nativeapp.data.FilterConfig
 import com.guppylm.cardbase.nativeapp.data.GuppyConstants
 import com.guppylm.cardbase.nativeapp.data.ImageCacheManager
@@ -526,11 +525,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshDbStatusLabel() {
-        val mode = repo.prefs.getDataMode()
         val sqliteMb = repo.localSqliteSizeBytes() / (1024.0 * 1024.0)
         val (imgCount, imgBytes) = imageCache.cacheStats()
         val imgMb = imgBytes / (1024.0 * 1024.0)
-        val modeText = if (mode == DataMode.OFFLINE_SQLITE && repo.isLocalSqliteInstalled()) {
+        val modeText = if (repo.shouldUseLocalSqlite()) {
             "💾 Локальна SQLite (${"%.1f".format(sqliteMb)} МБ, 100% офлайн)"
         } else {
             "🌐 Онлайн-режим (компактний архів 4.65 МБ)"

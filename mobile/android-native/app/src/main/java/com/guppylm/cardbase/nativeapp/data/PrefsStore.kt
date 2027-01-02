@@ -2,10 +2,21 @@ package com.guppylm.cardbase.nativeapp.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import java.io.File
 
 class PrefsStore(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("guppycard_native_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("guppycard_native_prefs", Context.MODE_PRIVATE)
+    private val sharedFavoritesFile: File
+        get() = File(appContext.filesDir, "guppy_favorites.json")
+
+    companion object {
+        private val favoritesLock = Any()
+    }
+
+    fun hasExplicitDataMode(): Boolean = prefs.contains("data_mode")
 
     fun getDataMode(): DataMode {
         return when (prefs.getString("data_mode", DataMode.ONLINE.name)) {
@@ -80,10 +91,16 @@ class PrefsStore(context: Context) {
     }
 
     fun getFavorites(): Set<String> {
-        return prefs.getStringSet("favorites_set", emptySet())?.toSet() ?: emptySet()
+        val fromPrefs = prefs.getStringSet("favorites_set", emptySet())?.toSet() ?: emptySet()
+        val fromFile = readSharedFavoritesFile()
+        if (fromFile.isEmpty()) return fromPrefs
+        return LinkedHashSet<String>(fromPrefs.size + fromFile.size).apply {
+            addAll(fromPrefs)
+            addAll(fromFile)
+        }
     }
 
-    fun toggleFavorite(cardId: String): Boolean {
+    fun toggleFavorite(cardId: String): Boolean = synchronized(favoritesLock) {
         val current = getFavorites().toMutableSet()
         val nowFav = if (current.contains(cardId)) {
             current.remove(cardId)
@@ -92,9 +109,49 @@ class PrefsStore(context: Context) {
             current.add(cardId)
             true
         }
-        prefs.edit().putStringSet("favorites_set", current).apply()
+        prefs.edit().putStringSet("favorites_set", HashSet(current)).apply()
+        writeSharedFavoritesFileAtomically(current)
         return nowFav
     }
 
     fun isFavorite(cardId: String): Boolean = getFavorites().contains(cardId)
+
+    private fun readSharedFavoritesFile(): Set<String> {
+        val file = sharedFavoritesFile
+        if (!file.isFile || file.length() <= 0L) return emptySet()
+        return try {
+            val raw = file.readText(Charsets.UTF_8).trim()
+            if (raw.isEmpty()) return emptySet()
+            val arr = JSONArray(raw)
+            val out = LinkedHashSet<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i, "").trim()
+                if (id.isNotEmpty()) out.add(id)
+            }
+            out
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun writeSharedFavoritesFileAtomically(favs: Set<String>) {
+        try {
+            val dir = appContext.filesDir
+            if (!dir.exists()) dir.mkdirs()
+            val arr = JSONArray()
+            for (id in favs.sorted()) {
+                arr.put(id)
+            }
+            val json = arr.toString()
+            val tmp = File(dir, "guppy_favorites.json.tmp")
+            tmp.writeText(json, Charsets.UTF_8)
+            val target = sharedFavoritesFile
+            if (!tmp.renameTo(target)) {
+                target.writeText(json, Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+            // Best-effort sync with Tauri filesDir
+        }
+    }
 }

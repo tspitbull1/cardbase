@@ -70,36 +70,41 @@ public struct CardRecord: Codable, Identifiable, Equatable {
         return t
     }
 
+    public var priceBadge: String {
+        guard priceUah > 0 else { return "" }
+        if priceUah < 1 {
+            return String(format: "%.2f ₴", locale: Locale(identifier: "en_US_POSIX"), priceUah)
+        }
+        return "\(Int(priceUah)) ₴"
+    }
+
     public var subtitleLine: String {
         var parts: [String] = []
         if !cleanHp.isEmpty { parts.append("HP \(cleanHp)") }
         if !element.isEmpty { parts.append(element) }
         if !setNameUa.isEmpty { parts.append(setNameUa) }
-        if priceUah > 0 { parts.append("\(Int(priceUah)) ₴") }
+        let badge = priceBadge
+        if !badge.isEmpty { parts.append(badge) }
         return parts.joined(separator: " • ")
     }
 
     public var cleanRulesSummary: String {
         var s = rulesSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return "" }
+        s = s.replacingOccurrences(
+            of: "^(?:Покемон|Тренер|Енергія):\\s*[^.]+?(?:\\([^)]*HP:[^)]*\\))?\\.\\s*",
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
         if !attacksText.isEmpty {
-            s = s.replacingOccurrences(
-                of: "^Покемон:\\s*[^.]+?\\([^)]*HP:[^)]*\\)\\.?\\s*",
-                with: "",
-                options: [.regularExpression, .caseInsensitive]
-            )
             s = s.replacingOccurrences(
                 of: "Атака\\s*\\[[^\\]]+\\][\\s\\S]*$",
                 with: "",
                 options: [.regularExpression, .caseInsensitive]
             )
             s = s.trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
-        } else if supertype == "Тренер" || supertype == "Trainer" || supertype == "Енергія" || supertype == "Energy" {
-            s = s.replacingOccurrences(
-                of: "^Покемон:\\s*[^.]+?\\.\\s*",
-                with: "",
-                options: [.regularExpression, .caseInsensitive]
-            ).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return s
     }
@@ -139,6 +144,10 @@ public enum SharedPaths {
     }
 
     public static var onlineCatalogGzURL: URL {
+        containerURL.appendingPathComponent("cards_web_v3.json.gz")
+    }
+
+    public static var legacyOnlineCatalogGzURL: URL {
         containerURL.appendingPathComponent("cards_web_v2.json.gz")
     }
 
@@ -168,6 +177,7 @@ public enum SharedStore {
     private static let modeKey = "guppy_data_mode_v1"
     private static let favsKey = "guppy_favorites_v1"
     private static let currentCardKey = "guppy_current_card_v1"
+    private static let intentPickedAtKey = "guppy_intent_picked_at_v1"
 
     public static func loadFilter() -> FilterConfig {
         guard let data = SharedPaths.userDefaults.data(forKey: filterKey),
@@ -223,6 +233,17 @@ public enum SharedStore {
             return nil
         }
         return card
+    }
+
+    public static func saveIntentPickedAt(_ date: Date) {
+        SharedPaths.userDefaults.set(date.timeIntervalSince1970, forKey: intentPickedAtKey)
+    }
+
+    public static func loadIntentPickedAt() -> Date? {
+        guard let num = SharedPaths.userDefaults.object(forKey: intentPickedAtKey) as? NSNumber else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: num.doubleValue)
     }
 
     public static func saveWidgetPool(_ cards: [CardRecord]) {
@@ -330,16 +351,56 @@ public enum CardCatalogParser {
         return result
     }
 
+    public static func normalizeSearchText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{02BC}", with: "'")
+            .replacingOccurrences(of: "\u{02BB}", with: "'")
+            .replacingOccurrences(of: "`", with: "'")
+    }
+
+    public static func energyKeyword(for element: String) -> String? {
+        switch element {
+        case "Вогонь": return "fire energy"
+        case "Вода": return "water energy"
+        case "Трава": return "grass energy"
+        case "Електрика": return "lightning energy"
+        case "Психіка": return "psychic energy"
+        case "Бій": return "fighting energy"
+        case "Темрява": return "darkness energy"
+        case "Метал": return "metal energy"
+        case "Фея": return "fairy energy"
+        case "Дракон": return "dragon energy"
+        case "Безбарвний": return "colorless energy"
+        default: return nil
+        }
+    }
+
     public static func filterCards(_ all: [CardRecord], filter: FilterConfig, favorites: Set<String>) -> [CardRecord] {
-        let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = normalizeSearchText(filter.searchQuery)
+        let energyKw = (filter.supertype == "Енергія" && !filter.element.isEmpty)
+            ? energyKeyword(for: filter.element)
+            : nil
         return all.filter { c in
             if filter.onlyFavorites && !favorites.contains(c.id) { return false }
-            if !filter.element.isEmpty && c.element != filter.element { return false }
             if !filter.supertype.isEmpty && c.supertype != filter.supertype { return false }
+            if !filter.element.isEmpty {
+                if filter.supertype == "Тренер" {
+                    // Trainers store primary_element == "Тренер"; ignore element filter so Trainer + Element works.
+                } else if let kw = energyKw {
+                    if !c.nameEn.lowercased().contains(kw) { return false }
+                } else if c.element != filter.element {
+                    return false
+                }
+            }
             if !q.isEmpty {
-                let hit = c.id.localizedCaseInsensitiveContains(q) ||
-                    c.nameUk.localizedCaseInsensitiveContains(q) ||
-                    c.nameEn.localizedCaseInsensitiveContains(q)
+                let hit = normalizeSearchText(c.id).contains(q) ||
+                    normalizeSearchText(c.nameUk).contains(q) ||
+                    normalizeSearchText(c.nameEn).contains(q) ||
+                    normalizeSearchText(c.cardNumber).contains(q)
                 if !hit { return false }
             }
             return true
@@ -351,12 +412,47 @@ public enum TcgdexUrlResolver {
     private static let noScanSets: Set<String> = ["me55c", "mcd14", "mcd15", "mcd17", "mcd18"]
 
     private static let tcgdexDirectSets: [String: (String, String)] = [
+        "me1": ("me", "me01"),
+        "me2": ("me", "me02"),
         "me2pt5": ("me", "me02.5"),
         "me3": ("me", "me03"),
         "me4": ("me", "me04"),
         "me5": ("me", "me05"),
         "me6": ("me", "me06"),
         "me55": ("me", "30th")
+    ]
+
+    private static let tcgdexExplicitFallbackSets: [String: (String, String)] = [
+        "swsh9tg": ("swsh", "swsh9"),
+        "swsh10tg": ("swsh", "swsh10"),
+        "swsh11tg": ("swsh", "swsh11"),
+        "swsh12tg": ("swsh", "swsh12"),
+        "swsh12pt5gg": ("swsh", "swsh12.5"),
+        "swsh45sv": ("swsh", "swsh4.5"),
+        "sm35": ("sm", "sm3.5"),
+        "sm75": ("sm", "sm7.5"),
+        "sm115": ("sm", "sm11.5"),
+        "sma": ("sm", "sma"),
+        "cel25": ("swsh", "cel25"),
+        "cel25c": ("swsh", "cel25"),
+        "pgo": ("swsh", "pgo"),
+        "det1": ("sm", "det1"),
+        "g1": ("xy", "g1"),
+        "dc1": ("xy", "dc1"),
+        "dv1": ("bw", "dv1"),
+        "col1": ("col", "col1"),
+        "pop1": ("pop", "pop1"),
+        "pop2": ("pop", "pop2"),
+        "pop3": ("pop", "pop3"),
+        "pop4": ("pop", "pop4"),
+        "pop5": ("pop", "pop5"),
+        "pop6": ("pop", "pop6"),
+        "pop7": ("pop", "pop7"),
+        "pop8": ("pop", "pop8"),
+        "pop9": ("pop", "pop9"),
+        "np": ("pop", "np"),
+        "si1": ("neo", "si1"),
+        "ru1": ("pl", "ru1")
     ]
 
     private static let prefixes: [(String, String)] = [
@@ -399,7 +495,9 @@ public enum TcgdexUrlResolver {
         list.append("https://images.pokemontcg.io/\(rawSet)/\(rawNum).png")
 
         var setPairs: [(String, String)] = []
-        if lowSet == "rsv10pt5" {
+        if let explicit = tcgdexExplicitFallbackSets[lowSet] {
+            setPairs = [explicit]
+        } else if lowSet == "rsv10pt5" {
             setPairs = [("sv", "sv10.5w"), ("sv", "sv10.5b")]
         } else if lowSet == "zsv10pt5" {
             setPairs = [("sv", "sv10.5b"), ("sv", "sv10.5w")]
@@ -478,12 +576,15 @@ public enum GzipDecompressor {
 
 public final class CardDatabaseService {
     public static let shared = CardDatabaseService()
-    private static let onlineURL = URL(string: "https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=2026-12-21-v2")!
+    private static let onlineURL = URL(string: "https://tspitbull1.github.io/cardbase/cards_web.json.gz?v=2026-12-30-v3")!
     private static let sqliteGzURL = URL(string: "https://raw.githubusercontent.com/tspitbull1/cardbase/main/src-tauri/resources/guppylm_cards.db.gz")!
     private static let maxImageCacheBytes: Int64 = 100 * 1024 * 1024
+    private static let catalogRefreshIntervalSeconds: TimeInterval = 86_400
+    private static let staleRefreshRetryCooldownSeconds: TimeInterval = 300
 
     private let memoryLock = NSLock()
     private var onlineMemoryCache: [CardRecord]?
+    private var lastRefreshAttemptAt: Date?
 
     private func getCachedCatalog() -> [CardRecord]? {
         memoryLock.lock()
@@ -495,6 +596,25 @@ public final class CardDatabaseService {
         memoryLock.lock()
         defer { memoryLock.unlock() }
         onlineMemoryCache = cards
+    }
+
+    private func getLastRefreshAttemptAt() -> Date? {
+        memoryLock.lock()
+        defer { memoryLock.unlock() }
+        return lastRefreshAttemptAt
+    }
+
+    private func setLastRefreshAttemptAt(_ date: Date?) {
+        memoryLock.lock()
+        defer { memoryLock.unlock() }
+        lastRefreshAttemptAt = date
+    }
+
+    private func cleanupLegacyOnlineCatalogIfNeeded() {
+        let legacy = SharedPaths.legacyOnlineCatalogGzURL
+        if FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.removeItem(at: legacy)
+        }
     }
 
     public var isLocalSqliteInstalled: Bool {
@@ -538,19 +658,19 @@ public final class CardDatabaseService {
             let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
             let matching = CardCatalogParser.filterCards(all, filter: filter, favorites: favs)
             let sample = Array(matching.shuffled().prefix(60))
-            if !sample.isEmpty {
-                SharedStore.saveWidgetPool(sample)
-            }
+            SharedStore.saveWidgetPool(sample)
         }
     }
 
     public func fetchRandomCard(filter: FilterConfig, excludeId: String? = nil, persistCurrent: Bool = true) async -> CardRecord? {
         // 1. Offline SQLite works safely in BOTH Main App and 30 MB WidgetKit extension (<2 MB RAM).
+        // Never fall through to network/online catalog when offline SQLite is active.
         if SharedStore.loadDataMode() == .offlineSQLite && isLocalSqliteInstalled {
             if let card = querySqliteRandom(at: SharedPaths.localSqliteURL.path, filter: filter, favorites: SharedStore.loadFavorites(), excludeId: excludeId) {
                 if persistCurrent { SharedStore.saveCurrentCard(card) }
                 return card
             }
+            return nil
         }
 
         // 2. Inside WidgetKit extension (30 MB Jetsam ceiling): NEVER gunzip the 48 MB JSON; read tiny widget_pool_v1.json!
@@ -558,31 +678,43 @@ public final class CardDatabaseService {
             let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
             let cachedPool = SharedStore.loadWidgetPool()
             let matching = CardCatalogParser.filterCards(cachedPool, filter: filter, favorites: favs)
-            let source = matching.isEmpty ? cachedPool : matching
-            let pool = (excludeId != nil && source.count > 1) ? source.filter { $0.id != excludeId } : source
+            guard !matching.isEmpty else {
+                return nil
+            }
+            let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
             if let picked = pool.randomElement() {
                 if persistCurrent { SharedStore.saveCurrentCard(picked) }
                 return picked
             }
-            return SharedStore.loadCurrentCard()
+            return nil
         }
 
         // 3. Main App online mode: decode Codable catalog and keep widget_pool_v1.json warm for WidgetKit.
         if let all = try? await loadOnlineCatalog() {
             let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
             let matching = CardCatalogParser.filterCards(all, filter: filter, favorites: favs)
-            if !matching.isEmpty {
-                if SharedStore.loadWidgetPool().isEmpty {
-                    SharedStore.saveWidgetPool(Array(matching.shuffled().prefix(60)))
-                }
-                let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
-                if let picked = pool.randomElement() {
-                    if persistCurrent { SharedStore.saveCurrentCard(picked) }
-                    return picked
-                }
+            if matching.isEmpty {
+                SharedStore.saveWidgetPool([])
+                return nil
+            }
+            if SharedStore.loadWidgetPool().isEmpty {
+                SharedStore.saveWidgetPool(Array(matching.shuffled().prefix(60)))
+            }
+            let pool = (excludeId != nil && matching.count > 1) ? matching.filter { $0.id != excludeId } : matching
+            if let picked = pool.randomElement() {
+                if persistCurrent { SharedStore.saveCurrentCard(picked) }
+                return picked
+            }
+            return nil
+        }
+
+        if let current = SharedStore.loadCurrentCard() {
+            let favs = filter.onlyFavorites ? SharedStore.loadFavorites() : []
+            if !CardCatalogParser.filterCards([current], filter: filter, favorites: favs).isEmpty {
+                return current
             }
         }
-        return SharedStore.loadCurrentCard()
+        return nil
     }
 
     public func fetchSampleCards(filter: FilterConfig, limit: Int = 12) async -> [CardRecord] {
@@ -599,17 +731,54 @@ public final class CardDatabaseService {
     }
 
     public func loadOnlineCatalog(forceRefresh: Bool = false) async throws -> [CardRecord] {
-        if !forceRefresh, let cached = getCachedCatalog(), !cached.isEmpty {
+        cleanupLegacyOnlineCatalogIfNeeded()
+
+        let fm = FileManager.default
+        let cacheURL = SharedPaths.onlineCatalogGzURL
+        let attrs = try? fm.attributesOfItem(atPath: cacheURL.path)
+        let modDate = attrs?[.modificationDate] as? Date
+        let isCacheStale: Bool = {
+            guard let modDate else { return false }
+            return Date().timeIntervalSince(modDate) > Self.catalogRefreshIntervalSeconds
+        }()
+        let withinRetryCooldown: Bool = {
+            guard let lastAttempt = getLastRefreshAttemptAt() else { return false }
+            return Date().timeIntervalSince(lastAttempt) < Self.staleRefreshRetryCooldownSeconds
+        }()
+
+        if !forceRefresh, (!isCacheStale || withinRetryCooldown), let cached = getCachedCatalog(), !cached.isEmpty {
             return cached
         }
-        let diskExists = !forceRefresh && FileManager.default.fileExists(atPath: SharedPaths.onlineCatalogGzURL.path)
+
+        let diskExists = fm.fileExists(atPath: cacheURL.path)
+        let existingDiskData: Data? = diskExists ? (try? Data(contentsOf: cacheURL)) : nil
+        let hasValidDiskCache = (existingDiskData?.count ?? 0) > 100_000
+
         let gzData: Data
-        if diskExists,
-           let disk = try? Data(contentsOf: SharedPaths.onlineCatalogGzURL),
-           disk.count > 100_000 {
+        let usedDiskCache: Bool
+        if forceRefresh {
+            gzData = try await downloadOnlineCatalogGz()
+            setLastRefreshAttemptAt(nil)
+            usedDiskCache = false
+        } else if hasValidDiskCache && !isCacheStale, let disk = existingDiskData {
             gzData = disk
+            usedDiskCache = true
+        } else if hasValidDiskCache && isCacheStale, let disk = existingDiskData {
+            if !withinRetryCooldown, let fresh = try? await downloadOnlineCatalogGz() {
+                gzData = fresh
+                setLastRefreshAttemptAt(nil)
+                usedDiskCache = false
+            } else {
+                if !withinRetryCooldown {
+                    setLastRefreshAttemptAt(Date())
+                }
+                gzData = disk
+                usedDiskCache = true
+            }
         } else {
             gzData = try await downloadOnlineCatalogGz()
+            setLastRefreshAttemptAt(nil)
+            usedDiskCache = false
         }
 
         do {
@@ -621,9 +790,10 @@ public final class CardDatabaseService {
             return cards
         } catch {
             // Auto-recover once if cached .gz was truncated/corrupted (parity with Android CardRepository)
-            if diskExists {
-                try? FileManager.default.removeItem(at: SharedPaths.onlineCatalogGzURL)
+            if usedDiskCache {
+                try? fm.removeItem(at: cacheURL)
                 let freshGz = try await downloadOnlineCatalogGz()
+                setLastRefreshAttemptAt(nil)
                 let cards = try autoreleasepool {
                     let jsonData = try GzipDecompressor.gunzip(freshGz)
                     return try CardCatalogParser.decodeCatalogJSON(jsonData)
@@ -636,6 +806,7 @@ public final class CardDatabaseService {
     }
 
     private func downloadOnlineCatalogGz() async throws -> Data {
+        cleanupLegacyOnlineCatalogIfNeeded()
         let (downloaded, resp) = try await URLSession.shared.data(from: Self.onlineURL)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), downloaded.count > 100_000 else {
             throw NSError(domain: "GuppyDB", code: 3, userInfo: [NSLocalizedDescriptionKey: "Не вдалося завантажити онлайн-каталог"])
@@ -660,13 +831,21 @@ public final class CardDatabaseService {
 
         var clauses: [String] = []
         var bindings: [String] = []
-        if !filter.element.isEmpty {
-            clauses.append("primary_element = ?")
-            bindings.append(filter.element)
-        }
         if !filter.supertype.isEmpty {
             clauses.append("supertype = ?")
             bindings.append(filter.supertype)
+        }
+        if !filter.element.isEmpty {
+            if filter.supertype == "Тренер" {
+                // Trainers store primary_element == "Тренер"; ignore element filter so Trainer + Element works.
+            } else if filter.supertype == "Енергія",
+                      let kw = CardCatalogParser.energyKeyword(for: filter.element) {
+                clauses.append("LOWER(COALESCE(name_en,'')) LIKE ?")
+                bindings.append("%\(kw)%")
+            } else {
+                clauses.append("primary_element = ?")
+                bindings.append(filter.element)
+            }
         }
         if filter.onlyFavorites {
             let favs = Array(favorites)
@@ -676,7 +855,7 @@ public final class CardDatabaseService {
             bindings.append(contentsOf: favs)
         }
 
-        let q = filter.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = CardCatalogParser.normalizeSearchText(filter.searchQuery)
         if q.isEmpty, let excl = excludeId, !excl.isEmpty {
             clauses.append("id != ?")
             bindings.append(excl)
@@ -734,22 +913,32 @@ public final class CardDatabaseService {
             }
             return nil
         } else {
-            // Unicode case-insensitive Cyrillic/Latin search (SQLite LIKE is ASCII-only for Cyrillic)
-            var matches: [CardRecord] = []
+            // Unicode case-insensitive Cyrillic/Latin search across ALL matching rows (reservoir sampling keeps RAM tiny for WidgetKit)
+            var chosen: CardRecord?
+            var chosenCount = 0
+            var excludedFallback: CardRecord?
             while sqlite3_step(s) == SQLITE_ROW {
                 let id = col(0)
                 let en = col(1)
                 let uk = col(2)
-                if id.localizedCaseInsensitiveContains(q) ||
-                    en.localizedCaseInsensitiveContains(q) ||
-                    uk.localizedCaseInsensitiveContains(q) {
-                    matches.append(readRow())
-                    if matches.count >= 200 { break }
+                let num = col(7)
+                if CardCatalogParser.normalizeSearchText(id).contains(q) ||
+                    CardCatalogParser.normalizeSearchText(en).contains(q) ||
+                    CardCatalogParser.normalizeSearchText(uk).contains(q) ||
+                    CardCatalogParser.normalizeSearchText(num).contains(q) {
+                    if let excl = excludeId, !excl.isEmpty, id == excl {
+                        if excludedFallback == nil {
+                            excludedFallback = readRow()
+                        }
+                    } else {
+                        chosenCount += 1
+                        if Int.random(in: 0..<chosenCount) == 0 {
+                            chosen = readRow()
+                        }
+                    }
                 }
             }
-            guard !matches.isEmpty else { return nil }
-            let pool = (excludeId != nil && matches.count > 1) ? matches.filter { $0.id != excludeId } : matches
-            return pool.randomElement()
+            return chosen ?? excludedFallback
         }
     }
 

@@ -73,6 +73,12 @@ class WidgetRotationWorker(
             )
         }
 
+        fun schedulePeriodic(context: Context) {
+            val appCtx = context.applicationContext
+            val fallbackInterval = PrefsStore(appCtx).getFilter(null).switchIntervalSec
+            schedule(appCtx, fallbackInterval)
+        }
+
         fun cancelAll(context: Context) {
             WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
         }

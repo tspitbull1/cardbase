@@ -45,6 +45,107 @@ RES_FILES = [
 ]
 
 
+def patch_main_activity(main_activity_path: Path) -> bool:
+    """Idempotently patches Tauri's generated MainActivity.kt to persist launch card_id extra."""
+    if not main_activity_path.is_file():
+        return False
+
+    text = main_activity_path.read_text(encoding="utf-8")
+    if "launch_card_id.txt" in text:
+        return False
+
+    required_imports = [
+        "import android.content.Intent",
+        "import android.os.Bundle",
+        "import java.io.File",
+    ]
+    missing_imports = [imp for imp in required_imports if imp not in text]
+    if missing_imports:
+        pkg_match = re.search(r"^(package\s+[^\n]+)\n", text, flags=re.MULTILINE)
+        insert_block = "\n".join(missing_imports) + "\n"
+        if pkg_match:
+            pos = pkg_match.end()
+            text = text[:pos] + "\n" + insert_block + text[pos:]
+        else:
+            text = insert_block + "\n" + text
+
+    helper_method = """
+    private fun persistLaunchCardId(intent: Intent?) {
+        val cardId = intent?.getStringExtra("card_id")?.trim()
+        if (!cardId.isNullOrEmpty()) {
+            try {
+                File(filesDir, "launch_card_id.txt").writeText(cardId, Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+        }
+    }
+"""
+    on_create_method = """
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        persistLaunchCardId(intent)
+    }
+"""
+    on_new_intent_method = """
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        persistLaunchCardId(intent)
+    }
+"""
+
+    class_with_body = re.search(r"class\s+MainActivity\b[^{]*\{", text)
+    if not class_with_body:
+        # Bodyless declaration like `class MainActivity : TauriActivity()`
+        class_no_body = re.search(r"(class\s+MainActivity\b[^\n{]*)", text)
+        if not class_no_body:
+            return False
+        decl = class_no_body.group(1).rstrip()
+        replacement = (
+            decl
+            + " {\n"
+            + on_create_method.lstrip("\n")
+            + on_new_intent_method
+            + helper_method
+            + "}"
+        )
+        text = text[: class_no_body.start()] + replacement + text[class_no_body.end() :]
+    else:
+        additions = ""
+        if re.search(r"override\s+fun\s+onCreate\s*\(", text):
+            text, count = re.subn(
+                r"(super\.onCreate\s*\([^)]*\))",
+                r"\1\n        persistLaunchCardId(intent)",
+                text,
+                count=1,
+            )
+            if count == 0:
+                additions += on_create_method
+        else:
+            additions += on_create_method
+
+        if re.search(r"override\s+fun\s+onNewIntent\s*\(", text):
+            text, count = re.subn(
+                r"(super\.onNewIntent\s*\([^)]*\))",
+                r"\1\n        setIntent(intent)\n        persistLaunchCardId(intent)",
+                text,
+                count=1,
+            )
+            if count == 0:
+                additions += on_new_intent_method
+        else:
+            additions += on_new_intent_method
+
+        additions += helper_method
+        last_brace = text.rfind("}")
+        if last_brace < 0:
+            return False
+        text = text[:last_brace].rstrip() + "\n" + additions + "}\n"
+
+    main_activity_path.write_text(text, encoding="utf-8")
+    return True
+
+
 def main() -> None:
     if not TAURI_MAIN.is_dir():
         sys.exit(f"Tauri Android project not found at {TAURI_MAIN}. Run `npx tauri android init --ci` first.")
@@ -62,6 +163,9 @@ def main() -> None:
         # Ensure unique broadcast actions so Variant A and Variant B don't collide when installed side-by-side
         text = text.replace("com.guppylm.cardbase.ACTION_", "com.guppylm.widget.ACTION_")
         dst.write_text(text, encoding="utf-8")
+
+    # Patch Tauri's generated MainActivity.kt to forward widget card_id Intent extra to Rust
+    patch_main_activity(dst_java / "MainActivity.kt")
 
     for rel in RES_FILES:
         src = NATIVE_APP / rel
@@ -91,6 +195,7 @@ def main() -> None:
     # Patch AndroidManifest.xml
     manifest_path = TAURI_MAIN / "AndroidManifest.xml"
     manifest = manifest_path.read_text(encoding="utf-8")
+    manifest_changed = False
     if 'android:networkSecurityConfig="@xml/network_security_config"' not in manifest:
         manifest = re.sub(r'\s*android:usesCleartextTraffic="[^"]*"', "", manifest)
         manifest = manifest.replace(
@@ -98,6 +203,7 @@ def main() -> None:
             '<application\n        android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"\n        android:dataExtractionRules="@xml/data_extraction_rules"\n        android:fullBackupContent="@xml/backup_rules"',
             1,
         )
+        manifest_changed = True
     if "GuppyCardWidgetProvider" not in manifest:
         perms = """    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -123,6 +229,7 @@ def main() -> None:
             android:label="@string/widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="com.guppylm.widget.ACTION_NEXT_CARD" />
                 <action android:name="com.guppylm.widget.ACTION_TOGGLE_FAV" />
                 <action android:name="com.guppylm.widget.ACTION_CYCLE_TIMER" />
@@ -156,6 +263,15 @@ def main() -> None:
         </service>
     </application>"""
         manifest = manifest.replace("</application>", components, 1)
+        manifest_changed = True
+    elif "android.intent.action.BOOT_COMPLETED" not in manifest:
+        manifest = manifest.replace(
+            '<action android:name="android.appwidget.action.APPWIDGET_UPDATE" />',
+            '<action android:name="android.appwidget.action.APPWIDGET_UPDATE" />\n                <action android:name="android.intent.action.BOOT_COMPLETED" />',
+            1,
+        )
+        manifest_changed = True
+    if manifest_changed:
         manifest_path.write_text(manifest, encoding="utf-8")
 
     # Patch Tauri's generated app/build.gradle.kts: compileSdk 36 (required by :tauri-android), stable targetSdk 35 + WorkManager & Coroutines

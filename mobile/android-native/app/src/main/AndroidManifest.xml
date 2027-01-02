@@ -49,6 +49,7 @@
             android:label="@string/widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="com.guppylm.cardbase.ACTION_NEXT_CARD" />
                 <action android:name="com.guppylm.cardbase.ACTION_TOGGLE_FAV" />
                 <action android:name="com.guppylm.cardbase.ACTION_CYCLE_TIMER" />

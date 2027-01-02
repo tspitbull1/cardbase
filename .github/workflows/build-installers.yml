@@ -15,6 +15,7 @@ on:
       - 'docs/**'
       - 'fastlane/**'
       - 'mobile/**'
+      - 'scripts/**'
       - 'public/robots.txt'
       - 'public/sitemap.xml'
       - 'public/privacy.html'
@@ -55,6 +56,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -84,6 +87,10 @@ jobs:
       - name: Run Rust unit tests
         if: matrix.platform == 'ubuntu-22.04'
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Rust Clippy
+        if: matrix.platform == 'ubuntu-22.04'
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Build Tauri App
         uses: tauri-apps/tauri-action@v0
@@ -148,10 +155,11 @@ jobs:
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $signtool) { throw "signtool.exe not found" }
           $stage = Join-Path $env:RUNNER_TEMP "release-bundles"
+          $relTag = "v" + (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           Get-ChildItem $stage -Include *.exe,*.msi -File | ForEach-Object {
             & $signtool.FullName sign /f $certPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName
             if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($_.Name)" }
-            gh release upload v0.1.0 $_.FullName --clobber
+            gh release upload $relTag $_.FullName --clobber
           }
           Remove-Item $certPath -Force -ErrorAction SilentlyContinue
 
@@ -182,11 +190,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          REL_TAG="v$(jq -r '.version' src-tauri/tauri.conf.json)"
           STAGE="${RUNNER_TEMP}/release-bundles"
           for f in "${RUNNER_TEMP}/signed-windows"/*.exe "${RUNNER_TEMP}/signed-windows"/*.msi; do
             if [ -f "$f" ]; then
               cp "$f" "$STAGE/"
-              gh release upload v0.1.0 "$f" --clobber
+              gh release upload "$REL_TAG" "$f" --clobber
             fi
           done
 
@@ -196,12 +205,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OS_TAG: ${{ matrix.os_tag }}
         run: |
+          REL_TAG="v$(jq -r '.version' src-tauri/tauri.conf.json)"
           STAGE="${RUNNER_TEMP}/release-bundles"
           OUT="${RUNNER_TEMP}/SHA256SUMS-${OS_TAG}.txt"
           (cd "$STAGE" && sha256sum * > "$OUT")
           cat "$OUT"
           if [ "${GITHUB_REF}" = "refs/heads/main" ] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            gh release upload v0.1.0 "$OUT" --clobber || true
+            gh release upload "$REL_TAG" "$OUT" --clobber || true
           fi
 
       - name: Generate GitHub SLSA Build Provenance Attestations

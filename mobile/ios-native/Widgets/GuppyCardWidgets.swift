@@ -17,11 +17,12 @@ struct GetNextCardWallpaperIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile?> {
         let filter = SharedStore.loadFilter()
-        guard let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: SharedStore.loadCurrentCard()?.id),
+        guard let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: SharedStore.loadCurrentCard()?.id, persistCurrent: true),
               let img = await CardDatabaseService.shared.loadCardImage(cardId: card.id, maxPixelSize: 1080),
               let pngData = img.pngData() else {
             return .result(value: nil)
         }
+        SharedStore.saveIntentPickedAt(Date())
         WidgetCenter.shared.reloadAllTimelines()
         let file = IntentFile(data: pngData, filename: "\(card.id).png", type: .png)
         return .result(value: file)
@@ -34,7 +35,9 @@ struct NextCardWidgetIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let filter = SharedStore.loadFilter()
-        _ = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: SharedStore.loadCurrentCard()?.id)
+        if await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: SharedStore.loadCurrentCard()?.id, persistCurrent: true) != nil {
+            SharedStore.saveIntentPickedAt(Date())
+        }
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
@@ -81,10 +84,24 @@ struct GuppyCardTimelineProvider: TimelineProvider {
             let now = Date()
             var lastId = SharedStore.loadCurrentCard()?.id
             let count = isLockScreen ? 6 : 4
+            let recentIntentCard: CardRecord? = {
+                guard let pickedAt = SharedStore.loadIntentPickedAt() else { return nil }
+                let elapsed = now.timeIntervalSince(pickedAt)
+                guard elapsed >= -1.0 && elapsed < 10.0,
+                      let current = SharedStore.loadCurrentCard() else {
+                    return nil
+                }
+                return current
+            }()
 
             for idx in 0..<count {
                 let entryDate = Calendar.current.date(byAdding: .minute, value: idx * stepMinutes, to: now) ?? now
-                let card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: lastId, persistCurrent: idx == 0)
+                let card: CardRecord?
+                if idx == 0, let pinned = recentIntentCard {
+                    card = pinned
+                } else {
+                    card = await CardDatabaseService.shared.fetchRandomCard(filter: filter, excludeId: lastId, persistCurrent: idx == 0)
+                }
                 lastId = card?.id
                 let img = isLockScreen ? nil : (card != nil ? await CardDatabaseService.shared.loadCardImage(cardId: card!.id, maxPixelSize: maxPx) : nil)
                 entries.append(CardWidgetEntry(date: entryDate, card: card, image: img, showOverlay: filter.showOverlay))

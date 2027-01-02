@@ -9,7 +9,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class ImageCacheManager(context: Context) {
-    private val cacheDir = File(context.applicationContext.cacheDir, "card_images").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val cacheDir = File(appContext.cacheDir, "card_images").apply { mkdirs() }
     private val maxCacheBytes = 150L * 1024L * 1024L // 150 MB disk cap
 
     fun getCachedFile(cardId: String): File {
@@ -35,10 +36,19 @@ class ImageCacheManager(context: Context) {
     }
 
     fun ensureCached(cardId: String, preferHiRes: Boolean = true): File? {
+        val safe = cardId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val tauriHd = File(appContext.cacheDir, "cards_cache/${safe}_hd.png")
+        if (tauriHd.isFile && tauriHd.length() > 512L) {
+            return tauriHd
+        }
         val file = getCachedFile(cardId)
         if (file.isFile && file.length() > 512L) {
             file.setLastModified(System.currentTimeMillis())
             return file
+        }
+        val tauriSd = File(appContext.cacheDir, "cards_cache/${safe}.png")
+        if (tauriSd.isFile && tauriSd.length() > 512L) {
+            return tauriSd
         }
         val candidates = TcgdexUrlResolver.buildCandidateUrls(cardId, preferHiRes)
         for (url in candidates) {
@@ -63,7 +73,7 @@ class ImageCacheManager(context: Context) {
 
         val opts = BitmapFactory.Options().apply {
             inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
-            inPreferredConfig = Bitmap.Config.RGB_565 // 2x less RAM for widget/wallpaper surfaces
+            inPreferredConfig = Bitmap.Config.ARGB_8888 // Preserve alpha channel for rounded transparent card corners
         }
         return BitmapFactory.decodeFile(file.absolutePath, opts)
     }
